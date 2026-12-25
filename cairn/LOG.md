@@ -3,6 +3,20 @@
 本文件按倒序记录实质性进展 —— 最新条目在本行正下方。每条保持简短(摘要+指针),
 结论沉淀进 `cairn/<topic>.md`。
 
+## 2026-12-25 · issue #151(pll_simulator v0.9.7):7 个时钟剖面重导;`approx` 默认绝对容差架空的断言(feat/clock-profiles-v0.9.7)
+
+- 生产方通知随库 7 个剖面有 5 个与它现在的模型不同;用户选"我们自己重导"。pll_simulator 以只读方式克隆到 v0.9.7(9f9c967),
+  隔离 venv 里 `pllsim export <预置> --clock-profile <file>` 导出,`source` 行记这个提交。
+- 用我们的读取器新旧逐点比,与 issue 的表逐项一致:Dartizio −21.4 dB @ 500 MHz(全文件 179.25 → 94.08 fs,旧 ADPLL 模型在参考每个倍数处多一份带内平台);
+  两份小数环最强杂散 −52.0 → −124.1 / −65.6 → −118.2 dBc;整数 SSPLL / CPPLL 0.6 / 0.2 dB;MDLL / ILCM 曲线不变。示例 31 CDR 误差最多动 4 fs。
+  vendor 的两个文件在 931cfaf 与 v0.9.7 之间 `git diff` 为空(自己核的),不重新 vendor。`docs/clock_profile.md` "Shipped profiles" 有对照表。
+- **换完文件 272 项相关测试一条没红** —— #150 钉 wu19 80.85 fs 的断言比的是秒,`pytest.approx(rel=)` 默认 `abs=1e-12` 把它架空了(新值 79.33 fs)。
+  写了探针插件(包一层 `approx`,记"默认 abs 大于相对容差"的调用)跑全量:19 个测试文件 62 处,全部改成 `abs=0` 或换单位。
+  只暴露一处真问题:两时钟环路模型可加性按 1e-6 断言、实差 1.2e-6(各次运行各自收敛的 FFE 抽头差 4e-5;同一组抽头 3e-16),测试改用同一组抽头。
+- 顺带:新容器装到 galois 0.5.1,`decode(errors=)` 改名 `return_errors=`,`fec/rs.py` 按签名选(0.4.13 / 0.5.1 都核过)—— 与本题无关,但不修 CI 的 FEC 测试会红。
+- 坑两条(`cairn/engineering-pitfalls.md`):`approx` 比小量;#149 那条的 80.85 fs 加注。
+- 验证:改过的 19 个测试文件按真实容差重跑全过;ruff;`fec/rs.py` 与 `tx/clock.py` 编 .so 删 .py、`HALO_NO_JIT=1` 相关 112 passed;vendor 检查 4 passed。
+
 ## 2026-11-11 · issue #149(pll_simulator):f0 覆盖的用途写错;接受倍频剖面的四个键(feat/clock-profile-multiplied)
 
 - 生产方 pll_simulator 用我们的 `ClockProfile` 核对消费侧后提的 issue,三条;用户决定全做、一个 PR、在 issue 里回复。

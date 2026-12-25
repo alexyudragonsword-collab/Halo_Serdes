@@ -6,6 +6,22 @@
 
 ---
 
+## [未发布] — 随库时钟剖面按 pll_simulator v0.9.7 重导(issue #151)
+
+### 数据
+- `data/clock_profiles/` 的 7 个剖面重导自 pll_simulator v0.9.7(`9f9c967`)。5 个变了:`bench_dartizio23_adpllbb_500m_9p2515g` 全文件积分抖动
+  179.25 → 94.08 fs(曲线最大 −21.4 dB);两份小数环(Markulic、Wu)最强杂散低 72 / 53 dB;整数 SSPLL 与 CPPLL 变 0.6 / 0.2 dB。MDLL、ILCM 曲线不变。
+  **用这几份剖面的链路结果会变**,用 Dartizio 那份的变化最大。对照表在 `docs/clock_profile.md`。
+
+### 修正
+- `fec/rs.py` 兼容 galois 0.5(`decode` 的 `errors` 改名为 `return_errors`),0.4 仍可用。
+
+### 测试
+- 62 处 `pytest.approx(..., rel=...)` 断言被默认的 `abs=1e-12` 架空(秒、焦耳、很小的 BER),改为 `abs=0` 或换单位比较;
+  两时钟环路模型可加性的检查改为在同一组 FFE 抽头上比(此前按 1e-6 断言、实差 1.2e-6,从未真正比过)。
+
+---
+
 ## [未发布] — 时钟剖面:f0 覆盖的用途更正;接受倍频时钟的剖面(issue #149)
 
 ### 修正
