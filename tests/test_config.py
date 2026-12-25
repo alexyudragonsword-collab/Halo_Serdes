@@ -20,7 +20,7 @@ def test_minimal_config(tmp_path):
     assert cfg.modulation == "nrz"
     assert cfg.symbol_rate == 32e9
     assert cfg.osr == 32
-    assert cfg.ui == pytest.approx(31.25e-12)
+    assert cfg.ui == pytest.approx(31.25e-12, rel=1e-9, abs=0)
     assert cfg.rx.arch == "mixed_signal"
 
 
@@ -42,7 +42,7 @@ rx:
     assert cfg.rx.adc.n_bits == 7
     assert cfg.rx.adc.n_lanes == 32
     assert cfg.bits_per_symbol == 2
-    assert cfg.dt == pytest.approx(cfg.ui / 16)
+    assert cfg.dt == pytest.approx(cfg.ui / 16, rel=1e-9, abs=0)
     assert cfg.f_nyquist == pytest.approx(53.125e9)
 
 

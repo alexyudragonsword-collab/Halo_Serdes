@@ -18,8 +18,8 @@ def test_thresholds_put_the_post_fec_ber_at_the_target():
     kp4, bch = fec_threshold("kp4"), fec_threshold("kp4", inner=(255, 5))
     assert kp4 == pytest.approx(2.19e-4, rel=0.01)
     assert bch == pytest.approx(6.86e-3, rel=0.01)
-    assert pre_to_post_fec_ber(kp4, "kp4") == pytest.approx(1e-15, rel=0.01)
-    assert concatenated_post_fec_ber(bch, 255, 5) == pytest.approx(1e-15, rel=0.01)
+    assert pre_to_post_fec_ber(kp4, "kp4") == pytest.approx(1e-15, rel=0.01, abs=0)
+    assert concatenated_post_fec_ber(bch, 255, 5) == pytest.approx(1e-15, rel=0.01, abs=0)
     assert fec_threshold("kr4") < kp4                      # the weaker code tolerates less
 
 

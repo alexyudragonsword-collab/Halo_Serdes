@@ -85,7 +85,7 @@ def test_mlsd_switch_changes_decisions_and_reports_baseline():
     base = run_time_link(cfg, channel=ch)
     mlsd = run_time_link(_with_mlsd(cfg, "viterbi", 2), channel=ch)
     # the raw-slicer baseline is carried alongside so the gain is measurable
-    assert base.extras["ser_slicer"] == pytest.approx(base.ser, rel=1e-12)
+    assert base.extras["ser_slicer"] == pytest.approx(base.ser, rel=1e-12, abs=0)
     assert mlsd.extras["ser_slicer"] > mlsd.ser
     assert np.any(np.abs(mlsd.extras["mlsd_resid"]) > 1e-3)   # real residual ISI
 

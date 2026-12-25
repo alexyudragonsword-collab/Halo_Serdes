@@ -68,7 +68,7 @@ def test_default_linkconfig_is_16g_nrz():
     assert cfg.modulation == "nrz"
     assert cfg.symbol_rate == MS_DEFAULT_BAUD
     assert cfg.rx.arch == "mixed_signal"
-    assert cfg.ui == pytest.approx(62.5e-12)
+    assert cfg.ui == pytest.approx(62.5e-12, rel=1e-6, abs=0)
 
 
 def test_product_mixed_signal_factory():

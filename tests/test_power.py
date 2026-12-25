@@ -61,12 +61,12 @@ def test_adc_power_per_bit_walden_2x_schreier_4x():
 
 
 def test_digital_primitives_scale_with_width():
-    assert mult_energy(32, 32, K) == pytest.approx(3.1e-12 * K.node_scale)
-    assert add_energy(32, K) == pytest.approx(0.1e-12 * K.node_scale)
-    assert mult_energy(16, 8, K) == pytest.approx(mult_energy(32, 32, K) * 128 / 1024)
-    assert add_energy(8, K) == pytest.approx(add_energy(32, K) / 4)
+    assert mult_energy(32, 32, K) == pytest.approx(3.1e-12 * K.node_scale, rel=1e-9, abs=0)
+    assert add_energy(32, K) == pytest.approx(0.1e-12 * K.node_scale, rel=1e-9, abs=0)
+    assert mult_energy(16, 8, K) == pytest.approx(mult_energy(32, 32, K) * 128 / 1024, rel=1e-9, abs=0)
+    assert add_energy(8, K) == pytest.approx(add_energy(32, K) / 4, rel=1e-9, abs=0)
     k3 = dataclasses.replace(K, digital_overhead=3.0)
-    assert add_energy(12, k3) == pytest.approx(3 * add_energy(12, K))
+    assert add_energy(12, k3) == pytest.approx(3 * add_energy(12, K), rel=1e-9, abs=0)
 
 
 def test_coefficients_validate():

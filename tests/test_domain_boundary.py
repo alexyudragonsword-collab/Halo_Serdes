@@ -155,8 +155,8 @@ def test_sample_baud_carries_ui_and_phase():
     wave = Waveform(np.arange(4 * osr, dtype=float), dt)
     s = sample_baud(wave, osr, phase=3)
     assert isinstance(s, SymbolStream)
-    assert s.ui == pytest.approx(osr * dt)
-    assert s.phase == pytest.approx(3 * dt)
+    assert s.ui == pytest.approx(osr * dt, rel=1e-6, abs=0)
+    assert s.phase == pytest.approx(3 * dt, rel=1e-6, abs=0)
     assert np.array_equal(s.y, baud_samples(wave.y, osr, 3))
 
 

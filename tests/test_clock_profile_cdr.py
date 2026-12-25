@@ -202,7 +202,7 @@ def test_untracked_sigma_open_loop_equals_the_integral(wander):
     f_lo = FB / 200_000
     one = lambda f: np.ones_like(np.asarray(f, dtype=float))  # noqa: E731
     assert prof.untracked_sigma_s(one, f_lo) == pytest.approx(
-        prof.rms_jitter_s(f_lo, prof.f0_hz / 2), rel=1e-3)
+        prof.rms_jitter_s(f_lo, prof.f0_hz / 2), rel=1e-3, abs=0)
     # an ideal loop that tracks everything leaves nothing
     assert prof.untracked_sigma_s(lambda f: np.zeros_like(np.asarray(f, dtype=float)), f_lo) == 0.0
 
@@ -211,7 +211,7 @@ def test_scaled_to_rms_shifts_the_whole_spectrum_and_round_trips(tmp_path):
     prof = ClockProfile.load(REPO / "data" / "clock_profiles" / "bench_wu19_spll_frac_52m_6p253g.yaml")
     f_lo = 1e5
     sc = prof.scaled_to_rms(200e-15, f_lo)
-    assert sc.rms_jitter_s(f_lo, sc.f0_hz / 2) == pytest.approx(200e-15, rel=1e-6)
+    assert sc.rms_jitter_s(f_lo, sc.f0_hz / 2) == pytest.approx(200e-15, rel=1e-6, abs=0)
     shift = sc.l_dbc_hz - prof.l_dbc_hz
     assert np.allclose(shift, shift[0])                       # uniform in dB: shape kept
     assert all(b - a == pytest.approx(shift[0]) for (_, a), (_, b) in zip(prof.spurs, sc.spurs))

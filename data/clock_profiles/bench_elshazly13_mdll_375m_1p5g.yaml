@@ -1,5 +1,9 @@
 # pllsim clock phase-noise profile
-# l_dbc_hz is the total L(f) = S_phi/2 of the linear model in dBc/Hz;
+# l_dbc_hz: total L(f) of the linear model, dBc/Hz, SINGLE-sideband.
+#   Phase PSD S_phi = 2 * 10^(L/10) rad^2/Hz; phase variance = integral of
+#   S_phi (an integrated L in dBc, single-sideband, is 10*log10(variance/2)).
+# spurs: dbc is ONE sideband of a phase-modulation pair (both sides at dbc);
+#   peak phase deviation 2 * 10^(dbc/20) rad, RMS 1/sqrt(2) of that.
 # timing is phase / (2 pi f0_hz).  Offsets are log-uniform, 100 Hz..f0/2.
 f0_hz: 1500000000.0
 f_hz: [100.0, 103.90743816639016, 107.96755706302196, 112.18632259502168,
@@ -263,4 +267,4 @@ l_dbc_hz: [-89.53320438722373, -89.69965222580495, -89.86609934019368,
   -138.4025923143169, -138.5227193273457, -138.63811463024152,
   -138.7450086669006, -138.8399480970843, -138.9206642433656]
 spurs: []
-source: "pllsim preset bench_elshazly13_mdll_375m_1p5g, linear model (analyze), pllsim 0.9.6, commit 67fe1c7268ab"
+source: "pllsim preset bench_elshazly13_mdll_375m_1p5g, linear model (analyze), pllsim 0.9.7, commit 9f9c9671da48"

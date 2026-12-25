@@ -280,7 +280,7 @@ def test_a_loop_shaped_profile_matches_integrate_pn_in_one_run():
     prof = _slope_profile(FB, l1_dbc=-70.0, f1=1e6, corner=5e6)
     t = prof.edge_offsets_s(n, UI, np.random.default_rng(4))
     ref = math.sqrt(integrate_pn(prof.f_hz, sphi_from_ldbc(prof.l_dbc_hz), FB / n, FB / 2)) / (TWOPI * FB)
-    assert t.std() == pytest.approx(ref, rel=0.10)
+    assert t.std() == pytest.approx(ref, rel=0.10, abs=0)      # seconds: approx's default abs is 1e-12
 
 
 def test_a_spur_is_a_sideband_dbc_below_the_carrier():
@@ -299,7 +299,7 @@ def test_a_spur_is_a_sideband_dbc_below_the_carrier():
     a_peak = spec[k]
     assert 20.0 * math.log10(a_peak / 2.0) == pytest.approx(-60.0, abs=0.1)
     assert a_peak / math.sqrt(2.0) == pytest.approx(math.sqrt(2.0 * 10 ** (-60 / 10)), rel=0.02)
-    assert np.ptp(t) == pytest.approx(2.0 * a_peak / (TWOPI * FB), rel=0.02)
+    assert np.ptp(t) == pytest.approx(2.0 * a_peak / (TWOPI * FB), rel=0.02, abs=0)
 
 
 def test_nothing_is_added_above_the_clocks_own_nyquist():
@@ -346,7 +346,7 @@ def test_tx_stage_tie_matches_the_profile_integral(tmp_path):
     jr = res.extras["jitter_budget"]["tx"]
     ref = math.sqrt(integrate_pn(prof.f_hz, sphi_from_ldbc(prof.l_dbc_hz),
                                  FB / (n_sym + 1), FB / 2)) / (TWOPI * FB)
-    assert np.std(jr.tie) == pytest.approx(ref, rel=0.10)
+    assert np.std(jr.tie) == pytest.approx(ref, rel=0.10, abs=0)
 
 
 def test_calc_jitter_files_coloured_jitter_under_pj_not_rj(tmp_path):
@@ -493,15 +493,22 @@ def test_the_f0_override_is_another_clock_not_this_one_multiplied(tmp_path):
     there the phase is multiplied with the carrier and the seconds stay. Until
     2026-11-11 the docs named the multiplied clock as the override's use."""
     pll = ClockProfile.load(WU19)
-    j = pll.rms_jitter_s(1e4, 1e7)
-    assert j == pytest.approx(80.85e-15, rel=1e-3)
-    assert ClockProfile.load(WU19, f0_hz=10 * pll.f0_hz).rms_jitter_s(1e4, 1e7) == pytest.approx(j / 10)
-    assert ClockProfile.load(WU19, f0_hz=pll.f0_hz / 2).rms_jitter_s(1e4, 1e7) == pytest.approx(2 * j)
+
+    def fs(prof):               # femtoseconds: in seconds approx's default abs of 1e-12 passes anything
+        return prof.rms_jitter_s(1e4, 1e7) * 1e15
+
+    j = fs(pll)
+    # 80.85 fs on the profile as shipped until 2026-12-25 (pllsim 0.9.6,
+    # which this test was written against -- and did not check: the
+    # comparison was in seconds); 79.33 on the pllsim 0.9.7 export
+    assert j == pytest.approx(79.33, rel=1e-3)
+    assert fs(ClockProfile.load(WU19, f0_hz=10 * pll.f0_hz)) == pytest.approx(j / 10, rel=1e-9)
+    assert fs(ClockProfile.load(WU19, f0_hz=pll.f0_hz / 2)) == pytest.approx(2 * j, rel=1e-9)
     # the multiplied clock's own profile: the same seconds (the -160 dBc/Hz
     # floor adds 2e-5 of them in this band)
     x10 = ClockProfile.load(_multiplied_file(tmp_path / "x10.yaml"))
     assert x10.f0_hz == pytest.approx(10 * pll.f0_hz)
-    assert x10.rms_jitter_s(1e4, 1e7) == pytest.approx(j, rel=1e-3)
+    assert fs(x10) == pytest.approx(j, rel=1e-3)
 
 
 def test_a_multiplied_profile_loads_keeps_its_four_keys_and_runs(tmp_path):

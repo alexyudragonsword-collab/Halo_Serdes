@@ -105,9 +105,9 @@ def test_on_the_detector_input_the_ffe_is_more_proportional_gain():
     loop = LoopParams(f_update=7e9, kp_ui=2.0 ** -9, ki_ui=2.0 ** -15)
     with_ffe = dataclasses.replace(loop, ffe_track=g)
     more_kp = dataclasses.replace(loop, kp_ui=loop.kp_ui + g / k)
-    assert error_response(f, with_ffe, k) == pytest.approx(error_response(f, more_kp, k), rel=1e-9)
+    assert error_response(f, with_ffe, k) == pytest.approx(error_response(f, more_kp, k), rel=1e-9, abs=0)
     tiny = dataclasses.replace(loop, ffe_track=1e-14)
-    assert error_response(f, tiny, k) == pytest.approx(error_response(f, loop, k), rel=1e-8)
+    assert error_response(f, tiny, k) == pytest.approx(error_response(f, loop, k), rel=1e-8, abs=0)
     fr = np.array([1.1e6])
     assert ErrorResponse(tiny, k).run_mean_sq(fr, 125, 12_499) == pytest.approx(
         ErrorResponse(loop, k).run_mean_sq(fr, 125, 12_499), rel=1e-6)
@@ -120,7 +120,7 @@ def test_on_raw_samples_the_ffe_is_a_high_pass_after_the_loop():
     after = dataclasses.replace(loop, ffe_track=g, ffe_in_loop=False)
     z = np.exp(2j * np.pi * f / loop.f_update)
     hp = np.abs((z - 1.0) / (z - 1.0 + g))
-    assert error_response(f, after, k) == pytest.approx(error_response(f, loop, k) * hp, rel=1e-9)
+    assert error_response(f, after, k) == pytest.approx(error_response(f, loop, k) * hp, rel=1e-9, abs=0)
 
 
 def test_the_tracking_rate_is_the_lms_step_times_the_timing_direction():
@@ -141,7 +141,7 @@ def test_the_tracking_rate_is_the_lms_step_times_the_timing_direction():
         g0 = track(dataclasses.replace(base, rx=dataclasses.replace(
             base.rx, ffe=dataclasses.replace(ffe, adapt="none"))))
     assert g[0] == pytest.approx(2.4e-5, rel=0.05)
-    assert g[1] == pytest.approx(10.0 * g[0], rel=1e-9)
+    assert g[1] == pytest.approx(10.0 * g[0], rel=1e-9, abs=0)
     assert g0 == 0.0
 
 
