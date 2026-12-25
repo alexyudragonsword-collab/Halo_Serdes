@@ -28,3 +28,48 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "needs_jit" in item.keywords:
             item.add_marker(skip)
+
+
+# --- approx() on small numbers -------------------------------------------
+# ``pytest.approx(x, rel=...)`` also applies its default ``abs=1e-12`` and
+# passes whichever tolerance is larger. For seconds, joules, variances or a
+# small BER that default is the larger one by orders of magnitude and the
+# assertion checks nothing: a test "pinning" a clock's jitter at 80.85 fs
+# kept passing when the profile was replaced by one reading 79.33 fs, and a
+# probe found 62 such calls in 19 files (2026-12-25, issue #151). The wrapper
+# below makes that mistake fail where it is written: an ``approx`` whose
+# ``abs`` is left to the default while that default exceeds the relative
+# tolerance raises. Say what is meant instead -- ``rel=..., abs=0`` (``abs=0``
+# alone compares exactly), other units (fs, mV), or an explicit ``abs=``.
+_APPROX = pytest.approx
+_DEFAULT_ABS, _DEFAULT_REL = 1e-12, 1e-6
+
+
+def _smallest_magnitude(expected):
+    """The smallest non-zero finite |value| in ``expected``, or None (not
+    numeric, empty, all zero: nothing for the default abs to swallow)."""
+    import numpy as np
+
+    try:
+        vals = list(expected.values()) if isinstance(expected, dict) else expected
+        mag = np.abs(np.asarray(vals, dtype=float)).ravel()
+    except (TypeError, ValueError):
+        return None
+    mag = mag[np.isfinite(mag) & (mag > 0)]
+    return float(mag.min()) if mag.size else None
+
+
+def _guarded_approx(expected, rel=None, abs=None, nan_ok=False):
+    if abs is None:
+        mag = _smallest_magnitude(expected)
+        r = _DEFAULT_REL if rel is None else float(rel)
+        if mag is not None and mag * r < _DEFAULT_ABS:
+            raise ValueError(
+                f"pytest.approx(~{mag:.3g}, rel={r:g}): approx's default abs=1e-12 is "
+                f"{_DEFAULT_ABS / (mag * r):.3g}x this relative tolerance and would decide the "
+                "comparison; pass rel=..., abs=0, compare in other units, or give abs= "
+                "explicitly (tests/conftest.py)")
+    return _APPROX(expected, rel=rel, abs=abs, nan_ok=nan_ok)
+
+
+pytest.approx = _guarded_approx
