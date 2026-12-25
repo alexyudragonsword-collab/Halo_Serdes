@@ -31,15 +31,15 @@ YAML, one file per clock.
 # comment lines are ignored
 f0_hz: 6253015600.0            # carrier the phase noise is measured against [Hz]
 f_hz: [100.0, 103.9, ...]      # offset grid, ascending, > 0 [Hz]
-l_dbc_hz: [-92.6, -92.7, ...]  # total L(f) on that grid, same length [dBc/Hz]
+l_dbc_hz: [-92.6, -92.8, ...]  # total L(f) on that grid, same length [dBc/Hz]
 spurs:                          # may be empty: `spurs: []`
-  - {f_hz: 62400.0, dbc: -65.6}
-source: "pllsim preset bench_wu19_spll_frac_52m_6p253g, linear model (analyze), pllsim 0.9.6, commit 67fe1c7268ab"
+  - {f_hz: 62400.0, dbc: -118.2}
+source: "pllsim preset bench_wu19_spll_frac_52m_6p253g, linear model (analyze), pllsim 0.9.7, commit 9f9c9671da48"
 ```
 
-(The `source` lines of the shipped files name `67fe1c7`, a commit of pll_simulator's since-squashed
-`feat/clock-profile-export` branch; pll_simulator reports the squash commit on its main as `63d1012`,
-same tree — issue #149. The files are left byte for byte until they are next regenerated.)
+(The shipped files were regenerated on 2026-12-25 from pll_simulator v0.9.7, commit `9f9c967` on its
+main — issue #151. Until then their `source` lines named `67fe1c7`, the head of a since-squashed branch;
+what changed in the curves is under "Shipped profiles" below.)
 
 | key | required | meaning |
 |---|---|---|
@@ -89,14 +89,15 @@ for a multiplier, N times too large for a divider:
 
 | wu19 profile, 10 kHz–10 MHz | RMS jitter |
 |---|---|
-| the file, f0 = 6.253 GHz | 80.85 fs |
-| the same file, `f0_hz` overridden to 62.53 GHz | 8.09 fs (wrong for a ×10 clock) |
-| a ×10 clock: the curve up 20 dB, f0 = 62.53 GHz | 80.85 fs |
+| the file, f0 = 6.253 GHz | 79.33 fs |
+| the same file, `f0_hz` overridden to 62.53 GHz | 7.93 fs (wrong for a ×10 clock) |
+| a ×10 clock: the curve up 20 dB, f0 = 62.53 GHz | 79.33 fs |
 
 For a multiplied clock load its own profile (the four keys above). Until
 2026-11-11 this paragraph named "a profile measured at one carrier and reused
 for a divided or multiplied clock" as the case for the override; that was
-wrong (issue #149, found by pll_simulator).
+wrong (issue #149, found by pll_simulator). (The table is on the pllsim 0.9.7 export of the profile;
+on the 0.9.6 file shipped until 2026-12-25 the three rows read 80.85 / 8.09 / 80.85 fs.)
 
 **L(f) is single-sideband.** The synthesiser wants S_φ(f), the one-sided PSD of
 the phase in rad²/Hz, whose integral is the phase variance. S_φ = 2·10^(L/10).
@@ -167,10 +168,37 @@ beside a frozen desktop bundle and under `$HALO_SERDES_DATA_DIR` on a phone.
 A library caller passes an absolute path.
 
 Shipped profiles (`data/clock_profiles/`): the seven JSSC benchmark anchors of
-pll_simulator's ex14, exported by its ex22 at commit `63d1012` on its main (the
-squash of the `feat/clock-profile-export` branch, whose head `67fe1c7` the
-files' `source` lines still name; same tree, as pll_simulator reports in issue #149). Carriers run 1.5–10.25 GHz; integrated
-jitter 100 Hz..f0/2 runs 40–830 fs.
+pll_simulator's ex14, exported with `pllsim export <preset> --clock-profile <file>`
+on its v0.9.7 (commit `9f9c967`, 2026-12-25; issue #151). Carriers run
+1.5–10.25 GHz; the continuous part integrates to 91–875 fs over 100 Hz..f0/2 with
+this reader (`rms_jitter_s`; the "40–830 fs" this paragraph gave before was not
+that integral and is withdrawn).
+
+Until 2026-12-25 the files were the pllsim 0.9.6 export (`67fe1c7`). Five of the
+seven differ, because pll_simulator corrected its models in between
+(its #104, #90, #99, #95); old against new, on the same grid, with this reader:
+
+| profile | largest change of L(f) | 100 Hz..f0/2 | strongest spur |
+|---|---|---|---|
+| `bench_dartizio23_adpllbb_500m_9p2515g` | −21.4 dB at 500 MHz | 179.25 → 94.08 fs | 9 MHz: −92.6 → −96.7 dBc |
+| `bench_markulic16_sspll_frac_40m_10p25g` | −1.74 dB at 851 kHz | 219.62 → 190.69 fs | 48 kHz: −52.0 → −124.1 dBc |
+| `bench_wu19_spll_frac_52m_6p253g` | −0.19 dB at 5.8 MHz | 92.68 → 91.32 fs | 62.4 kHz: −65.6 → −118.2 dBc |
+| `bench_markulic16_sspll_40m_10p24g` | −0.63 dB at 19 MHz | 188.82 → 189.66 fs | none |
+| `bench_dadalt03_cppll_311m_2p488g` | −0.20 dB at 9.2 MHz | 280.20 → 278.97 fs | unchanged |
+| `bench_elshazly13_mdll_375m_1p5g`, `bench_helal09_ilcm_50m_3p2g` | none | 875.47, 639.31 fs | none |
+
+The old ADPLL file carried a copy of the in-band plateau at every multiple of
+its 500 MHz reference, which is not the loop's output: a link that used it saw
+nearly twice the clock's jitter. The fractional loops' old spur tables stood for
+an uncalibrated DTC gain error; this reader synthesises `spurs` into the edges,
+so those lines (55 and 19 fs RMS) were in every run that used the two files.
+
+What the change does to results here: example 31 (the integer SSPLL and the
+CPPLL, both scaled to 200 fs) moves by at most 4 fs of CDR tracking error and
+one digit of statistical BER, its BER counts and eye heights not at all. The
+measured tables further down this page were taken on the 0.9.6 files and have
+not been re-run; they use those two profiles scaled to a fixed RMS, where the
+shape changed by 0.6 dB at most.
 
 ## Vendored code
 
