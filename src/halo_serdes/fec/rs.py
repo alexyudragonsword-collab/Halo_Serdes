@@ -34,6 +34,12 @@ class RsCode:
         self.t = (n - k) // 2
         # shortened code: use the full-length mother code and zero-pad
         self._rs = galois.ReedSolomon(1023, 1023 - (n - k))
+        # galois 0.5 renamed decode()'s `errors` to `return_errors` (0.3 /
+        # 0.4 take only the old name, 0.5 only the new one)
+        import inspect
+
+        params = inspect.signature(self._rs.decode).parameters
+        self._errors_kw = "return_errors" if "return_errors" in params else "errors"
 
     def encode(self, msg_symbols: np.ndarray) -> np.ndarray:
         """k 10-bit symbols -> n coded symbols (systematic)."""
@@ -54,7 +60,7 @@ class RsCode:
         full_k = 1023 - 2 * self.t
         buf = np.zeros(1023, dtype=np.int64)
         buf[1023 - self.n:] = rx
-        dec, n_err = self._rs.decode(_GF(buf), errors=True)
+        dec, n_err = self._rs.decode(_GF(buf), **{self._errors_kw: True})
         msg = np.asarray(dec[full_k - self.k: full_k], dtype=np.int64)
         return msg, int(n_err)
 

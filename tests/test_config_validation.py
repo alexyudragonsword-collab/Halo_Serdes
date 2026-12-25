@@ -164,7 +164,7 @@ def test_topology_none_optics_normalise_to_no_topology():
 
 def test_derived_quantities_are_physical():
     c = LinkConfig(symbol_rate=53.125e9, osr=32)
-    assert c.dt == pytest.approx(c.ui / 32)
+    assert c.dt == pytest.approx(c.ui / 32, rel=1e-6, abs=0)
     assert c.f_nyquist == pytest.approx(c.symbol_rate / 2)
     assert c.dt > 0                          # the regression this guards
 

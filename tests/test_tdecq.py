@@ -24,7 +24,7 @@ def test_qt_is_the_ideal_eye_at_the_target_ser():
     from halo_serdes.analysis.metrics import qfunc
 
     assert Q_T == pytest.approx(3.414, abs=1e-3)
-    assert 1.5 * qfunc(Q_T) == pytest.approx(TARGET_SER, rel=1e-9)
+    assert 1.5 * qfunc(Q_T) == pytest.approx(TARGET_SER, rel=1e-9, abs=0)
 
 
 def test_reference_receiver_is_a_bt4_at_half_baud():
@@ -304,10 +304,10 @@ def test_qt_follows_the_level_occupancy():
     from halo_serdes.core.mapping import level_probabilities
 
     assert qt_for(4) == Q_T
-    assert 1.75 * qfunc(qt_for(6, level_probabilities("pam6"))) == pytest.approx(TARGET_SER, rel=1e-9)
-    assert 1.75 * qfunc(qt_for(8)) == pytest.approx(TARGET_SER, rel=1e-9)
+    assert 1.75 * qfunc(qt_for(6, level_probabilities("pam6"))) == pytest.approx(TARGET_SER, rel=1e-9, abs=0)
+    assert 1.75 * qfunc(qt_for(8)) == pytest.approx(TARGET_SER, rel=1e-9, abs=0)
     assert qt_for(6, level_probabilities("pam6")) == qt_for(8)
-    assert 5.0 / 3.0 * qfunc(qt_for(6)) == pytest.approx(TARGET_SER, rel=1e-9)   # uniform PAM6
+    assert 5.0 / 3.0 * qfunc(qt_for(6)) == pytest.approx(TARGET_SER, rel=1e-9, abs=0)   # uniform PAM6
 
 
 @pytest.mark.parametrize("mod", ["pam6", "pam8"])

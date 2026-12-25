@@ -81,7 +81,7 @@ def test_a_damped_loop_forgets_its_start_and_a_ringing_one_does_not():
 def test_pulse_between_samples_is_exact_on_a_quadratic():
     y = 0.3 + 0.2 * np.arange(20.0) - 0.01 * np.arange(20.0) ** 2
     pos = np.array([3.0, 3.25, 7.5, 11.875])
-    assert st._pulse_at(y, pos) == pytest.approx(0.3 + 0.2 * pos - 0.01 * pos ** 2, rel=1e-12)
+    assert st._pulse_at(y, pos) == pytest.approx(0.3 + 0.2 * pos - 0.01 * pos ** 2, rel=1e-12, abs=0)
     assert st._pulse_at(y, np.array([-3.0, 40.0])) == pytest.approx([0.0, 0.0])
 
 

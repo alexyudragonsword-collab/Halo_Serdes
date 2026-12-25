@@ -56,7 +56,7 @@ def test_both_clocks_go_through_the_same_loop():
         tx = run_statistical(_with(cfg, "tx", sj_ui=0.05, sj_freq=3e8))
         rx = run_statistical(_with(cfg, "rx", sj_ui=0.05, sj_freq=3e8))
     assert tx.extras["sj_residual_ui"][0][0] == pytest.approx(rx.extras["sj_residual_ui"][0][0], rel=1e-6)
-    assert tx.ber == pytest.approx(rx.ber, rel=1e-6)
+    assert tx.ber == pytest.approx(rx.ber, rel=1e-6, abs=0)
 
 
 def test_a_tone_costs_more_above_the_loop_than_below_it():

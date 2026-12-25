@@ -128,7 +128,7 @@ def test_icn_is_order_independent_with_mixed_swings():
     # a doubled swing doubles that lane's contribution
     assert ib == pytest.approx(2.0 * ia, rel=1e-9)
     ab, ba = icn_rms([a, b], osr), icn_rms([b, a], osr)
-    assert ab == pytest.approx(ba, rel=1e-12)          # order-independent
+    assert ab == pytest.approx(ba, rel=1e-12, abs=0)          # order-independent
     assert ab == pytest.approx(np.hypot(ia, ib), rel=1e-9)   # true RSS
 
 
@@ -361,7 +361,7 @@ def test_engines_take_the_aggressors_from_the_config():
     s_cfg = run_statistical(cfg)
     s_exp = run_statistical(dataclasses.replace(cfg, crosstalk=type(cfg.crosstalk)()),
                             xtalk_pulses=[a.pulse(cfg.osr) for a in aggressors_from_config(cfg)])
-    assert s_cfg.ber == pytest.approx(s_exp.ber, rel=1e-12)
+    assert s_cfg.ber == pytest.approx(s_exp.ber, rel=1e-12, abs=0)
 
 
 def test_symbol_index_walks_ppm_per_ui():
@@ -533,9 +533,9 @@ def test_icn_scales_with_the_second_moment_of_the_levels_as_sent():
     ref = icn_rms(bank, osr, modulation="nrz") ** 2
     for mod, var in (("pam4", 5 / 9), ("pam8", 3 / 7), ("pam6", 0.4)):
         assert icn_rms(bank, osr, modulation=mod) ** 2 / ref == pytest.approx(var, rel=1e-9), mod
-        assert symbol_variance(levels_for(mod), mod) == pytest.approx(var, rel=1e-12)
+        assert symbol_variance(levels_for(mod), mod) == pytest.approx(var, rel=1e-12, abs=0)
     lv6 = levels_for("pam6")
-    assert np.mean(lv6 ** 2) == pytest.approx(0.4 + 1 / 15, rel=1e-12)      # the uniform 0.467
+    assert np.mean(lv6 ** 2) == pytest.approx(0.4 + 1 / 15, rel=1e-12, abs=0)      # the uniform 0.467
 
 
 def test_statistical_pam6_aggressor_cursor_is_weighed_by_the_occupancy():

@@ -67,9 +67,9 @@ def test_pamN_closed_forms():
     occupancy makes PAM6's 1.75 (1.667 equiprobable)."""
     assert pamN_ser_awgn(4, 0.25, 0.02) == pytest.approx(pam4_ser_awgn(0.25, 0.02))
     assert pamN_ser_awgn(8, 0.25, 0.01) == pytest.approx(1.75 * qfunc(0.25 / 7 / 0.01))
-    assert pamN_ser_awgn(6, 0.25, 0.01) == pytest.approx(5.0 / 3.0 * qfunc(0.25 / 5 / 0.01))
+    assert pamN_ser_awgn(6, 0.25, 0.01) == pytest.approx(5.0 / 3.0 * qfunc(0.25 / 5 / 0.01), rel=1e-6, abs=0)
     p6 = level_probabilities("pam6")
-    assert pamN_ser_awgn(6, 0.25, 0.01, p6) == pytest.approx(1.75 * qfunc(0.25 / 5 / 0.01))
+    assert pamN_ser_awgn(6, 0.25, 0.01, p6) == pytest.approx(1.75 * qfunc(0.25 / 5 / 0.01), rel=1e-6, abs=0)
 
 
 def test_isi_pdf_weighs_the_levels_as_sent():
@@ -134,7 +134,7 @@ def test_pr_symbol_decisions_pam8_counts_gray_bits_and_pam6_its_matrix():
     ser, nbe = pr_symbol_decisions(_gauss_pdfs(8, 0.035, v), v, lv8, (1.0,), composite=False,
                                    precoded=False, bit_dist=bit_distance_matrix("pam8"))
     assert ser == pytest.approx(pamN_ser_awgn(8, 1.0, 0.035), rel=0.08)
-    assert nbe == pytest.approx(ser, rel=1e-9)
+    assert nbe == pytest.approx(ser, rel=1e-9, abs=0)
     lv6 = np.linspace(-1.0, 1.0, 6)
     p6, b6 = level_probabilities("pam6"), bit_distance_matrix("pam6")
     ser, nbe = pr_symbol_decisions(_gauss_pdfs(6, 0.05, v), v, lv6, (1.0,), composite=False,

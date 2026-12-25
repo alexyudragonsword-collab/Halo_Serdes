@@ -159,7 +159,7 @@ def test_precoded_errors_wrap_and_count_one_bit():
 
 def test_compound_fer_of_single_symbol_events_is_a_poisson_tail():
     for lam in (0.3, 1.19, 4.0):
-        assert compound_fer(lam, np.array([0.0, 1.0]), 15) == pytest.approx(poisson.sf(15, lam), rel=1e-9)
+        assert compound_fer(lam, np.array([0.0, 1.0]), 15) == pytest.approx(poisson.sf(15, lam), rel=1e-9, abs=0)
 
 
 def _bursts(n_bits, rate, mean_len, rng):
@@ -217,7 +217,7 @@ def test_isolated_errors_reproduce_the_independent_bit_threshold():
     assert list(np.unique(prof.marks)) == [1]
     assert prof.threshold() / P_STAR == pytest.approx(0.986, abs=0.003)
     assert prof.frame_error_rate(prof.threshold()) == pytest.approx(
-        burst_profile(e, n_bits).frame_error_rate(prof.threshold()))
+        burst_profile(e, n_bits).frame_error_rate(prof.threshold()), rel=1e-6, abs=0)
 
 
 @pytest.mark.parametrize("lay", [SEQUENTIAL, BIT_MUX_2CW, SYMBOL_PAIR_4CW],
@@ -250,7 +250,7 @@ def test_frame_error_rate_scales_with_the_event_rate():
     prof = burst_profile(np.arange(0, 10_000_000, 3001), 10_000_000)
     f = [prof.frame_error_rate(b) for b in (1e-4, 2e-4, 4e-4)]
     assert f[0] < f[1] < f[2]
-    assert prof.frame_error_rate() == pytest.approx(prof.frame_error_rate(prof.ber))
+    assert prof.frame_error_rate() == pytest.approx(prof.frame_error_rate(prof.ber), rel=1e-6, abs=0)
 
 
 def test_resample_keeps_the_event_count_and_is_reproducible():

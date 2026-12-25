@@ -31,11 +31,11 @@ def _vee(floor=-8.0, slope=20.0, centre=0.0, n=32):
 
 def test_curve_reads_between_points_and_wraps():
     c = _vee()
-    assert float(c.at(0.0)) == pytest.approx(1e-8)
+    assert float(c.at(0.0)) == pytest.approx(1e-8, rel=1e-6, abs=0)
     # log-linear between grid points: the vee is exact there
-    assert float(c.at(0.05)) == pytest.approx(1e-7, rel=1e-9)
+    assert float(c.at(0.05)) == pytest.approx(1e-7, rel=1e-9, abs=0)
     # half a UI on is the next symbol: one UI either way reads the same
-    assert float(c.at(0.3)) == pytest.approx(float(c.at(-0.7)), rel=1e-12)
+    assert float(c.at(0.3)) == pytest.approx(float(c.at(-0.7)), rel=1e-12, abs=0)
     assert float(c.at(0.45)) == pytest.approx(float(c.at(-0.55)), rel=1e-12)
     assert c.best_offset_ui == pytest.approx(0.0, abs=1e-3)
 
@@ -59,9 +59,9 @@ def test_shared_cdr_policies():
     m = shared_cdr(c, skews, "master")
     assert m.phase_ui == 0.0
     assert np.allclose(m.offsets_ui, [0.0, -0.2])
-    assert m.ber[0] == pytest.approx(1e-8) and m.ber[1] == pytest.approx(1e-4, rel=1e-6)
+    assert m.ber[0] == pytest.approx(1e-8, rel=1e-6, abs=0) and m.ber[1] == pytest.approx(1e-4, rel=1e-6, abs=0)
     m1 = shared_cdr(c, skews, "master", master=1)
-    assert m1.phase_ui == 0.2 and m1.ber[1] == pytest.approx(1e-8)
+    assert m1.phase_ui == 0.2 and m1.ber[1] == pytest.approx(1e-8, rel=1e-6, abs=0)
     # between two lanes on the same curve, the minimax puts each 0.1 UI off
     mm = shared_cdr(c, skews, "minmax")
     assert mm.phase_ui == pytest.approx(0.1, abs=2e-3)
@@ -116,19 +116,19 @@ def test_phase_ui_reads_the_bathtub_where_it_is_defined():
     kw = dict(channel=ch, ffe_taps=initial_ffe_taps(cfg, ch), ffe_pre=cfg.rx.ffe.n_pre)
     s0 = run_statistical(cfg, **kw)
     assert s0.extras["jitter_sigma_ui"] == 0.0
-    assert run_statistical(cfg, phase_ui=0.0, **kw).ber == pytest.approx(s0.ber, rel=1e-12)
+    assert run_statistical(cfg, phase_ui=0.0, **kw).ber == pytest.approx(s0.ber, rel=1e-12, abs=0)
     lock = s0.extras["lock_phase_ui"]
     for d in (-0.25, 0.1, 0.25):
         ref = np.interp((lock + d) * cfg.osr, np.asarray(s0.phi_ui) * cfg.osr, s0.ber_phi)
-        assert run_statistical(cfg, phase_ui=d, **kw).ber == pytest.approx(ref, rel=1e-9)
+        assert run_statistical(cfg, phase_ui=d, **kw).ber == pytest.approx(ref, rel=1e-9, abs=0)
     nrz = _preset("NRZ 16G mixed-signal", 0.018)
     n0 = run_statistical(nrz)
     assert n0.extras["jitter_sigma_ui"] > 0.02
-    assert run_statistical(nrz, phase_ui=0.0).ber == pytest.approx(n0.ber, rel=1e-12)
+    assert run_statistical(nrz, phase_ui=0.0).ber == pytest.approx(n0.ber, rel=1e-12, abs=0)
     ms = _preset("PAM4 32G mixed-signal", 0.0085)
     m0 = run_statistical(ms)
     assert m0.extras["jitter_sigma_ui"] > 0.02
-    assert run_statistical(ms, phase_ui=0.0).ber == pytest.approx(m0.ber, rel=1e-12)
+    assert run_statistical(ms, phase_ui=0.0).ber == pytest.approx(m0.ber, rel=1e-12, abs=0)
     held = dataclasses.replace(ms, rx=dataclasses.replace(
         ms.rx, dfe=dataclasses.replace(ms.rx.dfe, level_adapt="none", init="cursor")))
     h0 = run_statistical(held)
@@ -151,7 +151,7 @@ def test_adc_lane_reads_far_higher_with_the_lock_points_ffe():
     moved = lane_curve(cfg, ch, n_phases=8, ffe_taps=lambda at: initial_ffe_taps(cfg, ch, at_ui=at))
     held = lane_curve(cfg, ch, n_phases=8, ffe_taps=initial_ffe_taps(cfg, ch))
     assert moved.readapt and not held.readapt
-    assert float(moved.at(0.0)) == pytest.approx(float(held.at(0.0)), rel=1e-9)
+    assert float(moved.at(0.0)) == pytest.approx(float(held.at(0.0)), rel=1e-9, abs=0)
     # 4.5x / 14.6x (with the DFE engaged and its error propagation counted)
     assert float(held.at(0.25)) > 3 * float(moved.at(0.25))
     assert float(held.at(-0.25)) > 5 * float(moved.at(-0.25))

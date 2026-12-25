@@ -90,13 +90,13 @@ def test_master_lane_reads_its_own_loop():
     c = LaneCurve(x, 10.0 ** (-8.0 + 20.0 * np.abs(x)), own_ber=1.3e-8)
     m = shared_cdr(c, [0.0, 0.0, 0.1], "master")
     assert m.ber[0] == 1.3e-8
-    assert m.ber[1] == pytest.approx(1e-8) and m.ber[2] == pytest.approx(1e-6, rel=1e-6)
-    assert shared_cdr(c, [0.0, 0.0], "average").ber[0] == pytest.approx(1e-8)
+    assert m.ber[1] == pytest.approx(1e-8, rel=1e-6, abs=0) and m.ber[2] == pytest.approx(1e-6, rel=1e-6, abs=0)
+    assert shared_cdr(c, [0.0, 0.0], "average").ber[0] == pytest.approx(1e-8, rel=1e-6, abs=0)
     cfg = _preset("NRZ 16G mixed-signal", 0.015, 60_000)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         lc = lane_curve(cfg, n_phases=2)
-    assert lc.own_ber == pytest.approx(run_statistical(cfg).ber, rel=1e-12)
+    assert lc.own_ber == pytest.approx(run_statistical(cfg).ber, rel=1e-12, abs=0)
     assert lc.own_ber > 1.3 * float(lc.at(0.0))
 
 
