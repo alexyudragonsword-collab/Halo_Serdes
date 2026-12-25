@@ -16,6 +16,7 @@
 - 顺带:新容器装到 galois 0.5.1,`decode(errors=)` 改名 `return_errors=`,`fec/rs.py` 按签名选(0.4.13 / 0.5.1 都核过)—— 与本题无关,但不修 CI 的 FEC 测试会红。
 - 坑两条(`cairn/engineering-pitfalls.md`):`approx` 比小量;#149 那条的 80.85 fs 加注。
 - 验证:全量 1477 passed / 1 skipped(探针复跑 0 处);ruff;`fec/rs.py` 与 `tx/clock.py` 编 .so 删 .py、`HALO_NO_JIT=1` 相关 112 passed;vendor 检查 4 passed。
+- CI(PR #152,91c0a14):test 3.10 / 3.11 × jit / nojit 21–30 min、examples 16 min、examples-full 26 min、rtl-lockstep 1 min,全绿(四个测试 job 都装到了 galois 0.5.x 还是 0.4.x 没逐个核,两种都本地跑过)。
 
 ## 2026-11-11 · issue #149(pll_simulator):f0 覆盖的用途写错;接受倍频剖面的四个键(feat/clock-profile-multiplied)
 
