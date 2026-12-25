@@ -15,7 +15,7 @@
   只暴露一处真问题:两时钟环路模型可加性按 1e-6 断言、实差 1.2e-6(各次运行各自收敛的 FFE 抽头差 4e-5;同一组抽头 3e-16),测试改用同一组抽头。
 - 顺带:新容器装到 galois 0.5.1,`decode(errors=)` 改名 `return_errors=`,`fec/rs.py` 按签名选(0.4.13 / 0.5.1 都核过)—— 与本题无关,但不修 CI 的 FEC 测试会红。
 - 坑两条(`cairn/engineering-pitfalls.md`):`approx` 比小量;#149 那条的 80.85 fs 加注。
-- 验证:改过的 19 个测试文件按真实容差重跑全过;ruff;`fec/rs.py` 与 `tx/clock.py` 编 .so 删 .py、`HALO_NO_JIT=1` 相关 112 passed;vendor 检查 4 passed。
+- 验证:全量 1477 passed / 1 skipped(探针复跑 0 处);ruff;`fec/rs.py` 与 `tx/clock.py` 编 .so 删 .py、`HALO_NO_JIT=1` 相关 112 passed;vendor 检查 4 passed。
 
 ## 2026-11-11 · issue #149(pll_simulator):f0 覆盖的用途写错;接受倍频剖面的四个键(feat/clock-profile-multiplied)
 
