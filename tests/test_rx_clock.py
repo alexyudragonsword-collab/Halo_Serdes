@@ -107,7 +107,7 @@ def test_an_ideal_receiver_clock_draws_no_random_numbers():
     assert rng.bit_generator.state == before
     cfg2 = _clean_link(rx=ClockConfig(rj_ui=0.01))
     off = rx_clock_offsets_s(100_000, cfg2, np.random.default_rng(1))
-    assert np.std(off) == pytest.approx(0.01 * UI, rel=0.02)
+    assert np.std(off) == pytest.approx(0.01 * UI, rel=0.02, abs=0)
 
 
 # -------------------------------------------------------- the kernels
@@ -209,7 +209,10 @@ def test_untracked_power_of_independent_clocks_adds_on_the_linear_loop(tmp_path)
     sum of the two alone. Broadband profiles (50/100 MHz corners against a
     0.7 MHz loop) so a single realisation has thousands of bins and converges;
     measured 0.98-1.09 over two seeds and two gains. The model adds them by
-    construction (one error response, two integrals)."""
+    construction (one error response, two integrals) -- on one set of FFE
+    taps: read with each run's own converged taps (4e-5 apart) the sum is
+    off by 1.2e-6, which the rel=1e-6 here never saw (the variances are
+    6e-26 s^2 and approx's default abs is 1e-12; 2026-12-25)."""
     from halo_serdes_app.config_bridge import load_preset
 
     n_sym = 200_000
@@ -221,7 +224,7 @@ def test_untracked_power_of_independent_clocks_adds_on_the_linear_loop(tmp_path)
     ptx = str(_slope_profile(f0, -100.0, 1e6, 50e6).scaled_to_rms(200e-15, f_lo).save(tmp_path / "tx.yaml"))
     prx = str(_slope_profile(f0, -100.0, 1e6, 100e6).scaled_to_rms(150e-15, f_lo).save(tmp_path / "rx.yaml"))
     cm = ChannelModel.from_config(base)
-    var_meas, var_model = {}, {}
+    var_meas, var_model, cfgs, taps = {}, {}, {}, {}
     for name, (tx, rx) in {
         "ideal": (ClockConfig(), ClockConfig()),
         "tx": (ClockConfig(kind="profile", file=ptx), ClockConfig()),
@@ -233,14 +236,18 @@ def test_untracked_power_of_independent_clocks_adds_on_the_linear_loop(tmp_path)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             res = run_time_link(cfg, channel=cm)
-            st = run_statistical(cfg, channel=cm, ffe_taps=res.ffe_taps, ffe_pre=cfg.rx.ffe.n_pre)
         var_meas[name] = float(np.var(cdr_tracking_error_s(cfg, res, skip=n_sym // 2)))
+        cfgs[name], taps[name] = cfg, res.ffe_taps
+    for name, cfg in cfgs.items():          # the model on one receiver: the taps of the run with both
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            st = run_statistical(cfg, channel=cm, ffe_taps=taps["both"], ffe_pre=cfg.rx.ffe.n_pre)
         sol = st.extras["clock_loop"]
         var_model[name] = (sol.sigma_untracked_ui * cfg.ui) ** 2 if sol is not None else 0.0
     both = var_meas["both"] - var_meas["ideal"]
     alone = (var_meas["tx"] - var_meas["ideal"]) + (var_meas["rx"] - var_meas["ideal"])
-    assert both == pytest.approx(alone, rel=0.15), (var_meas, both / alone)
-    assert var_model["both"] == pytest.approx(var_model["tx"] + var_model["rx"], rel=1e-6)
+    assert both == pytest.approx(alone, rel=0.15, abs=0), (var_meas, both / alone)
+    assert var_model["both"] == pytest.approx(var_model["tx"] + var_model["rx"], rel=1e-9, abs=0)
 
 
 def test_bang_bang_loop_with_two_clocks_matches_the_model_but_is_superadditive(tmp_path):
@@ -317,7 +324,7 @@ def test_bridge_converts_an_analysis_result_the_way_the_file_format_does():
     assert np.allclose(prof.l_dbc_hz, -100.0) and prof.f_hz[-1] == pytest.approx(f0 / 2)
     assert prof.spurs == ((9696000.0, -70.0), (100e6, -60.0))
     assert prof.rms_jitter_s(1e3, 1e8) == pytest.approx(
-        np.sqrt(2e-10 * (1e8 - 1e3)) / (2 * np.pi * f0), rel=1e-3)
+        np.sqrt(2e-10 * (1e8 - 1e3)) / (2 * np.pi * f0), rel=1e-3, abs=0)
     with pytest.raises(ValueError, match="fref_hz"):
         pll_bridge.profile_from_analysis(ar, source="test")
     short = _FakeAnalysis(f0, f[f < 1e9], s_phi[f < 1e9], {})
