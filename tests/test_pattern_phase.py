@@ -53,13 +53,19 @@ def test_the_factor_is_what_the_kernel_measured_and_fades_with_noise():
     2026-11-02, the detector's transitions read on the raw data samples'
     signs, which move with the phase (ROADMAP P2 #44): the read before the
     factor rose, the factor 1.21 / 1.06 / 0.97, the engine with it 0.91 /
-    1.00 / 1.05x the kernel."""
+    1.00 / 1.05x the kernel.
+
+    2026-12-26, the joint read through the receiver's own DFE with no tone
+    too (ROADMAP P2 #45): the factor 1.09 / 0.99 / 0.93, the engine 0.94 /
+    0.97 / 1.02x the time engine re-run at length (32 / 8 / 4 seeds of 1.6M,
+    256 / 515 / 2054 errors after the first 400k; 1.05 / 1.04 / 1.06x as it
+    was)."""
     f = []
     for noise, rj in ((0.012, 0.03), (0.015, 0.04), (0.018, 0.06)):
         cfg = _preset(noise, rj)
         s = st.run_statistical(cfg, channel=ChannelModel.from_config(cfg))
         f.append(s.extras["pattern_phase"].factor)
-    assert 1.1 < f[0] < 1.35 and 1.0 < f[1] < 1.15 and 0.9 < f[2] < 1.05, f
+    assert 1.0 < f[0] < 1.2 and 0.93 < f[1] < 1.05 and 0.87 < f[2] < 1.0, f
     assert f[0] > f[1] > f[2], f
 
 
@@ -80,18 +86,28 @@ def test_deep_the_factor_follows_the_long_run_classes_tails():
     the kernel by itself) and nothing asserted the ratio. It is asserted
     now, as found. Read through the DFE where it settles
     (``_JOINT_DFE_WITHOUT_A_TONE``) the factor is 1.46 and the engine 1.64x:
-    why that read is held to a tone."""
+    why that read was first held to a tone. Later that day, with what the
+    time engine was measured to do besides (the next symbol's rest after an
+    error, the far history's mean, the held taps where the engine has them:
+    ``test_the_far_history_leans_where_the_loop_is_late``): the factor
+    1.05, the engine 1.17x."""
     cfg = _preset(0.008, 0.019)
     cm = ChannelModel.from_config(cfg)
     res = st.run_statistical(cfg, channel=cm)
     pp = res.extras["pattern_phase"]
-    assert 1.05 < pp.factor < 1.35, pp.factor
-    assert 1.1 < res.ber / 3.05e-7 < 1.5, res.ber / 3.05e-7
-    assert pp.dfe_taps is not None              # solved and reported, not read through
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(spp, "_JOINT_DFE_WITHOUT_A_TONE", True)
+    assert 0.95 < pp.factor < 1.15, pp.factor
+    assert 1.0 < res.ber / 3.05e-7 < 1.35, res.ber / 3.05e-7
+    assert pp.dfe_taps is not None
+    with pytest.MonkeyPatch.context() as mp:    # the read as it was (PR #154)
+        mp.setattr(spp, "_JOINT_DFE_WITHOUT_A_TONE", False)
+        mp.setattr(spp, "_HELD_TAPS_AS_THE_ENGINE", False)
+        was = st.run_statistical(cfg, channel=cm)
+    assert 1.2 < was.ber / 3.05e-7 < 1.4, was.ber / 3.05e-7
+    with pytest.MonkeyPatch.context() as mp:    # the taps and the runs of errors alone
+        mp.setattr(spp, "_FOLLOW_REST", False)
+        mp.setattr(spp, "_FAR_HISTORY", False)
+        mp.setattr(spp, "_HELD_TAPS_AS_THE_ENGINE", False)
         own = st.run_statistical(cfg, channel=cm)
-    assert 1.2 < own.extras["pattern_phase"].factor / pp.factor < 1.4
     assert 1.5 < own.ber / 3.05e-7 < 1.8, own.ber / 3.05e-7
     assert pp.converged and pp.steps < 600
     lbla = _run_lengths(pp.history)
@@ -141,7 +157,7 @@ def test_the_shift_follows_the_run_before_the_short_run():
 
 
 def test_the_read_is_the_independent_one_times_the_factor(monkeypatch):
-    cfg = _preset(0.015, 0.04)
+    cfg = _preset(0.012, 0.03)
     cm = ChannelModel.from_config(cfg)
     with_f = st.run_statistical(cfg, channel=cm)
     orig = st._pattern_phase_factor
@@ -171,15 +187,16 @@ def test_a_loop_that_does_not_move_has_no_correlation(monkeypatch):
     assert a[9] > 0.0           # kp [samples per vote]
     a[9] = 0.0
     k = dict(cap["k"], ki=0.0)  # and no integral path
-    still = orig(*a, **k)
-    assert still.factor == pytest.approx(1.0, abs=1e-4)      # float32 chain
-    assert np.ptp(still.shift) < 1e-4           # every class at the stationary density's mean
-    assert still.read_joint == pytest.approx(still.read_indep, rel=1e-4)
+    own = orig(*a, **k)
+    assert np.ptp(own.shift) < 1e-4             # every class at the stationary density's mean
     # read through the DFE where it settles the two are not one even so: the
     # joint's taps and its classes' runs of errors, the engine's stand-in untouched
-    monkeypatch.setattr(spp, "_JOINT_DFE_WITHOUT_A_TONE", True)
-    own = orig(*a, **k)                         # the switch is in the cache's key
-    assert 1.05 < own.factor < 1.3 and own.read_indep == still.read_indep
+    assert 0.9 < own.factor < 1.1 and abs(own.factor - 1.0) > 1e-3, own.factor
+    monkeypatch.setattr(spp, "_JOINT_DFE_WITHOUT_A_TONE", False)
+    still = orig(*a, **k)                       # the switch is in the cache's key
+    assert still.factor == pytest.approx(1.0, abs=1e-4)      # float32 chain
+    assert still.read_joint == pytest.approx(still.read_indep, rel=1e-4)
+    assert own.read_indep == still.read_indep
 
 
 def test_the_fused_step_is_the_numpy_step_bit_for_bit(monkeypatch):
@@ -226,6 +243,22 @@ def test_the_fused_step_is_the_numpy_step_bit_for_bit(monkeypatch):
         assert np.array_equal(got.cond_density, ref.cond_density)
         assert np.array_equal(got.density, ref.density)
         assert got.factor_raw == ref.factor_raw
+    # ... and with the far history's two fields carried round the cycle
+    # (``n_field``): they are run once the cycle has closed, so more steps
+    runs = [(dict(k, n_hist=2, tone=tone, tone_windows=20), pc.chain_step_py)]
+    if pc.chain_step is not None:
+        runs.append((dict(k, n_hist=6, tone=tone, tone_windows=12), pc.chain_step))
+    for kw, kern in runs:
+        st._PATTERN_PHASE_CACHE.clear()
+        bare = orig(*a, **kw, kernel=kern)
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(spp, "_UNDER_A_TONE_TOO", True)
+            ref = orig(*a, **kw, kernel="numpy")
+            st._PATTERN_PHASE_CACHE.clear()
+            got = orig(*a, **kw, kernel=kern)
+        assert bare.converged and got.steps == ref.steps > bare.steps
+        assert got.read_joint == ref.read_joint != bare.read_joint
+        assert np.array_equal(got.density, ref.density)
     st._PATTERN_PHASE_CACHE.clear()
 
 
@@ -248,7 +281,10 @@ def test_two_engines_agree_where_the_loop_errs_on_its_own_data():
     at 8 mV, ROADMAP P3 #15). Two seeds of 1M symbols (about 90 errors); five
     seeds of 1.6M read the engine 0.95x with the factor (0.81x without).
     2026-11-02 (ROADMAP P2 #44): the factor 1.06, the read before it higher;
-    the five seeds read 1.00x."""
+    the five seeds read 1.00x. 2026-12-26 (ROADMAP P2 #45, the joint read
+    through the receiver's own DFE): the factor 0.99; eight seeds of 1.6M
+    (515 errors after the first 400k) read the engine 0.97x, 1.04x as it
+    was."""
     cfg = _preset(0.015, 0.04, n_symbols=1_000_000)
     cm = ChannelModel.from_config(cfg)
     n_err = n_chk = 0
@@ -262,7 +298,7 @@ def test_two_engines_agree_where_the_loop_errs_on_its_own_data():
     s = st.run_statistical(cfg, channel=cm)
     ratio = s.ber / (n_err / n_chk)
     assert 0.7 < ratio < 1.5, (ratio, s.ber, n_err)
-    assert 1.0 < s.extras["pattern_phase"].factor < 1.15
+    assert 0.93 < s.extras["pattern_phase"].factor < 1.05
 
 
 def test_crosstalk_is_noise_to_the_factor_too(monkeypatch):
@@ -276,11 +312,22 @@ def test_crosstalk_is_noise_to_the_factor_too(monkeypatch):
     (ROADMAP P2 #44): the factor 1.21 quiet, 1.24 / 1.29 with the aggressors
     -- their variance now raises it -- and the engine 1.05 / 1.09x the time
     engine with it, 0.85 / 0.85x without (13633 / 304 errors, the lock-seeded
-    DFE)."""
+    DFE).
+
+    2026-12-26 (ROADMAP P2 #45), the joint read through the receiver's own
+    DFE: the aggressors' pulses outlast a symbol, so their ISI at one symbol
+    and at the next are not two draws (correlation +0.33 to +0.49 here) and
+    what pushed a symbol over helps the one across the transition. Errors
+    per fresh one in the time engine (4 seeds of 1.2M, after the first
+    quarter): 1.07 at -33 dB, the model 1.07 -- 1.17 with the aggressors
+    drawn afresh; at -27 dB 1.22 at most (errors 60 symbols apart run
+    together), 1.16 and 1.36. The factor 1.09 quiet, 1.23 / 1.18 with the
+    aggressors; the engine 1.06 / 1.03x the time engine (60745 / 1335
+    errors), 1.24 / 1.14x without the covariance."""
     from halo_serdes.config.schema import CrosstalkConfig
     cfg = _preset(0.012, 0.03)
     quiet = st.run_statistical(cfg, channel=ChannelModel.from_config(cfg)).extras["pattern_phase"].factor
-    assert quiet > 1.1, quiet
+    assert quiet > 1.03, quiet
     cap = {}
     orig = st._pattern_phase_factor
 
@@ -296,6 +343,12 @@ def test_crosstalk_is_noise_to_the_factor_too(monkeypatch):
     # the variance the closure reports is of the couplings' size, not zero
     v = np.asarray(cap["xtalk_var"](np.arange(4.0)))
     assert np.all(v > (0.005) ** 2), v
+    # and one symbol on: the same pulses, most of them still there
+    v_1 = np.asarray(cap["xtalk_var"](np.arange(4.0), 1))
+    assert np.all(v_1 > 0.2 * v) and np.all(v_1 < 0.7 * v), v_1 / v
+    monkeypatch.setattr(spp, "_FOLLOW_REST", False)
+    fresh = st.run_statistical(loud, channel=ChannelModel.from_config(loud)).extras["pattern_phase"].factor
+    assert 1.1 < fresh / with_x < 1.3, (fresh, with_x)
 
 
 def test_the_models_own_read_is_the_engines_before_the_factor():
@@ -321,9 +374,9 @@ def test_the_joint_is_read_through_the_dfe_where_it_settles():
     half): 36.79 / 17.57 / 12.02 / 8.13 mV with no tone, the lock's cursors
     35.85 / 17.39 / 11.34 / 8.23. Solved on the chain's joint: within 0.2 mV
     (the phase's marginal alone leaves tap 3 0.5 mV short: that part is the
-    classes'). With no tone they are reported and the read is not taken
-    through them (``test_deep_the_factor_follows_the_long_run_classes_tails``);
-    under a tone: ``test_the_presets_read_under_a_tone_is_the_kernels``."""
+    classes'). The joint is read through them, with no tone
+    (``test_deep_the_factor_follows_the_long_run_classes_tails``) and under
+    one (``test_the_presets_read_under_a_tone_is_the_kernels``)."""
     cfg = cb.load_preset("NRZ 16G mixed-signal")
     lock_mv = np.array([35.85, 17.39, 11.34, 8.23])
     pp = st.run_statistical(cfg, channel=ChannelModel.from_config(cfg)).extras["pattern_phase"]
@@ -333,6 +386,15 @@ def test_the_joint_is_read_through_the_dfe_where_it_settles():
     # a DFE that does not adapt stays where it was put: the lock's cursors
     fixed = dataclasses.replace(cfg, rx=dataclasses.replace(cfg.rx, dfe=dataclasses.replace(cfg.rx.dfe, adapt="none")))
     assert st.run_statistical(fixed, channel=ChannelModel.from_config(fixed)).extras["pattern_phase"].dfe_taps is None
+    # ... and errs less for it. The time engine at 12 mV with no tone, 120
+    # paired seeds of 1.6M: 1.088x the errors with the DFE adapting (its
+    # taps 0.78 mV in all from where it was put); here 1.07
+    ber = []
+    for adapt in ("sign_sign", "none"):
+        c = dataclasses.replace(cfg, rx=dataclasses.replace(cfg.rx, noise_rms=0.012,
+                                                            dfe=dataclasses.replace(cfg.rx.dfe, adapt=adapt)))
+        ber.append(st.run_statistical(c, channel=ChannelModel.from_config(c)).ber)
+    assert 1.03 < ber[0] / ber[1] < 1.14, ber
 
 
 @pytest.mark.needs_jit
@@ -365,3 +427,67 @@ def test_the_presets_read_under_a_tone_is_the_kernels(monkeypatch):
     # at 16 mV the far cursors are small against the noise: 8 symbols, as before
     loud = dataclasses.replace(cfg, rx=dataclasses.replace(cfg.rx, noise_rms=0.016))
     assert st.run_statistical(loud, channel=cm).extras["pattern_phase"].history.shape[1] == 8
+
+
+def test_the_far_history_leans_where_the_loop_is_late():
+    """ROADMAP P2 #45, the read with no tone. Where the loop is late the
+    symbols beyond the classes' window are not as likely either way -- the
+    votes that took it there were cast on them -- and their ISI has a mean
+    the read took as zero. NRZ 16G at 8 mV + 0.019 UI, the time engine's
+    slicer input against the 12-symbol table (60 seeds of 1.6M, weighted by
+    the table's error probability): +0.65 / +0.91 / +0.81 / +0.99 / +1.00 mV
+    at 4-5 ... 8-9 samples late, +0.84 over them. The chain's own fields,
+    40 symbols on: +0.70 / +0.83 / +0.93 / +0.99 / +0.98, +0.95. Over all
+    the mass it is nothing (the symbols are independent), and with it the
+    read falls 14 %."""
+    cfg = _preset(0.008, 0.019)
+    cm = ChannelModel.from_config(cfg)
+    ber, tr = {}, {}
+    for far in (True, False):
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(spp, "_FAR_HISTORY", far)
+            tr[far] = {}
+            mp.setattr(spp, "_PATTERN_PHASE_TRACE", tr[far])
+            ber[far] = st.run_statistical(cfg, channel=cm).ber
+    us = np.asarray(tr[True]["us"])
+    far_mean = np.asarray(tr[True]["far_mean"], dtype=float)           # [V], (class, phase)
+    mass = np.asarray(tr[True]["pc_raw"], dtype=float)
+    mass /= mass.sum()
+    assert abs(float(np.sum(mass * far_mean))) < 1e-6
+    assert float(np.sqrt(np.sum(mass * far_mean ** 2))) > 3e-4
+    w = mass * np.asarray(tr[False]["p_num_raw"], dtype=float)         # the errors, before it is applied
+    by_band = [float(np.sum(w[:, m] * far_mean[:, m]) / np.sum(w[:, m])) * 1e3
+               for m in ((us >= lo) & (us < lo + 1.0) for lo in (4, 5, 6, 7, 8))]
+    assert np.max(np.abs(np.array(by_band) - [0.65, 0.91, 0.81, 0.99, 1.00])) < 0.2, by_band
+    assert 0.8 < ber[True] / ber[False] < 0.92, ber
+    # the two-decay fit of the cursors beyond the window, which the tone-driven
+    # chain carries its fields with: within 3 % of the largest of them
+    (r_1, r_2), amps = tr[True]["far_fit"]
+    c_far = np.asarray(tr[True]["c_far"], dtype=float)
+    m_far = np.arange(c_far.shape[0], dtype=float)
+    fit = amps[0][None, :] * r_1 ** m_far[:, None] + amps[1][None, :] * r_2 ** m_far[:, None]
+    i_lock = int(np.argmin(np.abs(us)))
+    assert np.max(np.abs(fit - c_far)[:, i_lock]) < 0.03 * np.max(np.abs(c_far[:, i_lock]))
+
+
+def test_the_step_where_a_tone_comes_on_is_the_tones_read(monkeypatch):
+    """ROADMAP P2 #45. A tone of 0.002 UI moves nothing, yet the preset
+    reads 4.7e-8 under it and 2.7e-8 with none: the tone-driven read is
+    without the three things the no-tone read has (the next symbol's rest
+    after an error, the far history, the held taps' place). Given them too
+    (``_UNDER_A_TONE_TOO``, the far history as two decaying fields carried
+    round the cycle) it is the no-tone read within 2 % at 3-20 mV -- and
+    over 15 long references at 0.05-0.125 UI 0.79x the time engine, where
+    it is 0.96x without: something that grows with the tone is not in the
+    model and the three, left out, stand in for it. So the step stays, and
+    is recorded here: x1.75 at 3 mV (x1.56 / 1.43 / 1.22 / 1.12 at 8 / 12 /
+    16 / 20 mV)."""
+    base = cb.load_preset("NRZ 16G mixed-signal")
+    cm = ChannelModel.from_config(base)
+    toned = dataclasses.replace(base, tx=dataclasses.replace(base.tx, clock=dataclasses.replace(
+        base.tx.clock, sj_ui=0.002, sj_freq=150e6)))
+    none = st.run_statistical(base, channel=cm).ber
+    shipped = st.run_statistical(toned, channel=cm).ber
+    assert 1.5 < shipped / none < 2.0, (shipped, none)
+    monkeypatch.setattr(spp, "_UNDER_A_TONE_TOO", True)
+    assert st.run_statistical(toned, channel=cm).ber == pytest.approx(none, rel=0.03)
