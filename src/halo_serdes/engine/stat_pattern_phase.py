@@ -441,22 +441,27 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
         v = x.reshape(n_q, 2, 2, n_u)
         return (v[:, 0, 0], v[:, 1, 1]), (v[:, 0, 1], v[:, 1, 0])
 
-    def tables_at(shift: int, frac: float):
-        """The vote tables ``shift + frac`` bins along the grid, linear
+    def tables_at(k_tab, w_tab):
+        """The vote tables ``k_tab + w_tab`` bins along the grid, linear
         between two bins and held at the ends (the kernel's arithmetic)."""
-        i0 = np.clip(np.arange(n_u) + shift, 0, n_u - 1)
-        i1 = np.clip(np.arange(n_u) + shift + 1, 0, n_u - 1)
-        w1 = np.float32(frac)
+        i0 = np.clip(np.arange(n_u) + k_tab, 0, n_u - 1)
+        i1 = np.clip(np.arange(n_u) + k_tab + 1, 0, n_u - 1)
+        w1 = np.float32(w_tab)
         w0 = np.float32(1.0) - w1
         return [tuple(t[:, i0] * w0 + t[:, i1] * w1 for t in pb) for pb in probs]
 
-    def advance(st: np.ndarray, out: np.ndarray, shift: int = 0, frac: float = 0.0) -> None:
+    # (k_tab, w_tab: no annotations, and not the names of this function's
+    # own locals -- compiled for the Android build an annotated ``frac:
+    # float`` became a C double that the integrator's ``frac`` array below
+    # could not be assigned to)
+    def advance(st, out, k_tab=0, w_tab=0.0):
         """One symbol. ``st`` = mass for the two pairing states, then (with
-        the integral path) the same masses times the integrator's mean."""
+        the integral path) the same masses times the integrator's mean;
+        ``k_tab + w_tab`` bins: where the vote tables are read from."""
         for o in out:
             o.fill(0.0)
         stay, late, early, extra = tmp
-        probs_n = probs if shift == 0 and frac == 0.0 else tables_at(shift, frac)
+        probs_n = probs if k_tab == 0 and w_tab == 0.0 else tables_at(k_tab, w_tab)
         for b in (0, 1):
             p_stay, p_late, p_early = probs_n[b]
             for i_j, j in enumerate((b, b + 2) if n_state == 4 else (b,)):
@@ -564,9 +569,9 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
         p_la = np.ascontiguousarray(np.stack([probs[0][1], probs[1][1]]))
         p_ea = np.ascontiguousarray(np.stack([probs[0][2], probs[1][2]]))
 
-        def advance(st, out, shift=0, frac=0.0):    # noqa: F811 -- the same step, fused
+        def advance(st, out, k_tab=0, w_tab=0.0):    # noqa: F811 -- the same step, fused
             kernel(st, out, p_st, p_la, p_ea, n_hist, n_mv, float(ki), bool(second_order),
-                   float(dus), int(shift), float(frac))
+                   float(dus), int(k_tab), float(w_tab))
     pc_tone = None
     if tone is not None and tone[0] > 0.0 and tone[1] > 0.0:
         # --- a sinusoidal jitter tone: the chain driven over the tone's period ---

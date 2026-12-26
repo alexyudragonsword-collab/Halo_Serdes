@@ -483,6 +483,11 @@ CDR(kp/ki 置 2^-60、采样偏移钉住)比时域浴盆,把噪声问题和环�
 
 ### 打包 / 跨平台类
 
+**给函数参数加类型标注,在 Cython 编译的 Android 包里是真的类型(2026-12-26)。** `def advance(st, out, shift: int = 0, frac: float = 0.0)`,函数体里原本有个同名的局部数组
+`frac = np.clip(...)`。纯 Python(含 `HALO_NO_JIT=1`)照常跑,桌面全绿;编成 `.so` 后 Cython 按标注把 `frac` 定成 C double,赋数组时
+`TypeError: only 0-dimensional arrays can be converted to Python scalars`,相关测试 16 项红。是铁律 6 的那一步(改过的模块编 `.so`、删 `.py`、关 JIT 跑相关测试)抓到的。
+**约定:内层函数、热路径上的辅助函数,新加的参数不标 `float` / `int`,也不要和函数里已有的局部变量重名;标了就等于声明了 C 类型。**
+
 **编译版 APK 的 Cython 比 Python 严格。** `for sg in ((1.0,) if st == 0 else (1.0, -1.0))` Python 照跑,Cython 3 报
 "Incompatible types in conditional expression"(把两边推成长度不同的 C 元组),Android 的"build compiled APK"一步失败,
 解释版 APK 与桌面全绿(2026-10-10,`study/pr-event-union`)。改成同类型(固定元组 + `continue`)。**动了 `src/` 就在本地
