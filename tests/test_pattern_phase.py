@@ -190,6 +190,20 @@ def test_the_fused_step_is_the_numpy_step_bit_for_bit(monkeypatch):
         assert np.array_equal(got.cond_density, ref.cond_density)
         assert np.array_equal(got.density, ref.density)
         assert got.factor == ref.factor and got.factor_marginal == ref.factor_marginal
+    # and with the vote tables read at a moved phase (a tone drives the chain)
+    tone = (0.05 * cfg.osr, 1.0 / 9.0)
+    runs = [(dict(k, n_hist=4, tone=tone, tone_windows=2), pc.chain_step_py)]
+    if pc.chain_step is not None:
+        runs.append((dict(k, n_hist=6, tone=tone, tone_windows=3), pc.chain_step))
+    for kw, kern in runs:
+        st._PATTERN_PHASE_CACHE.clear()
+        ref = orig(*a, **kw, kernel="numpy")
+        st._PATTERN_PHASE_CACHE.clear()
+        got = orig(*a, **kw, kernel=kern)
+        assert got.steps == ref.steps > 0
+        assert np.array_equal(got.cond_density, ref.cond_density)
+        assert np.array_equal(got.density, ref.density)
+        assert got.factor_raw == ref.factor_raw
     st._PATTERN_PHASE_CACHE.clear()
 
 

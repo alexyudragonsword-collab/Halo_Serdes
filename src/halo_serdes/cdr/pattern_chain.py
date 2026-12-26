@@ -17,6 +17,13 @@ integral path (n_state 4), the same masses times the integrator's mean.
 A class index has h_1 .. h_n_hist at bits 0 .. n_hist-1 and the next
 symbol at bit n_hist. ``p_stay`` / ``p_late`` / ``p_early`` are
 (2, n_cls, n_u): per value of the previous data sample's raw sign.
+
+``shift`` / ``frac``: where the data's own edges have moved under the
+sampler (a sinusoidal jitter tone, one position a symbol from the caller),
+the vote tables are read ``shift + frac`` bins along the phase grid from the
+mass's own bin -- linearly between two bins, held at the grid's ends -- so
+the mass stays on whole bins and nothing diffuses. ``(0, 0.0)`` is the step
+as it was, bit for bit.
 """
 
 from __future__ import annotations
@@ -26,7 +33,8 @@ import os
 import numpy as np
 
 
-def chain_step_py(st, out, p_stay, p_late, p_early, n_hist, n_mv, ki, second_order, dus):
+def chain_step_py(st, out, p_stay, p_late, p_early, n_hist, n_mv, ki, second_order, dus,
+                  shift=0, frac=0.0):
     """``out`` = the chain one symbol on from ``st`` (``out`` is overwritten)."""
     n_state, n_cls, n_u = st.shape
     half = n_cls // 4
@@ -35,6 +43,9 @@ def chain_step_py(st, out, p_stay, p_late, p_early, n_hist, n_mv, ki, second_ord
     p5 = f32(0.5)
     out[:, :, :] = f32(0.0)
     n_j = 2 if n_state == 4 else 1
+    moved = shift != 0 or frac != 0.0
+    w1 = f32(frac)
+    w0 = f32(1.0) - w1
     for b in range(2):
         for i_j in range(n_j):
             j = b + 2 * i_j
@@ -59,13 +70,31 @@ def chain_step_py(st, out, p_stay, p_late, p_early, n_hist, n_mv, ki, second_ord
                 # step's separate passes add them
                 for u in range(n_u):
                     a = (st[j, c1, u] + st[j, c2, u]) * p5
-                    out[ks, c, u] += a * p_stay[b, c, u]
-                    late = a * p_late[b, c, u]
-                    early = a * p_early[b, c, u]
+                    if moved:
+                        i0 = u + shift
+                        i1 = i0 + 1
+                        if i0 < 0:
+                            i0 = 0
+                        elif i0 > n_u - 1:
+                            i0 = n_u - 1
+                        if i1 < 0:
+                            i1 = 0
+                        elif i1 > n_u - 1:
+                            i1 = n_u - 1
+                        q_stay = p_stay[b, c, i0] * w0 + p_stay[b, c, i1] * w1
+                        q_late = p_late[b, c, i0] * w0 + p_late[b, c, i1] * w1
+                        q_early = p_early[b, c, i0] * w0 + p_early[b, c, i1] * w1
+                    else:
+                        q_stay = p_stay[b, c, u]
+                        q_late = p_late[b, c, u]
+                        q_early = p_early[b, c, u]
+                    out[ks, c, u] += a * q_stay
+                    late = a * q_late
+                    early = a * q_early
                     if j >= 2:
                         a0 = (st[b, c1, u] + st[b, c2, u]) * p5
-                        late += (a0 * p_late[b, c, u]) * ki32
-                        early -= (a0 * p_early[b, c, u]) * ki32
+                        late += (a0 * q_late) * ki32
+                        early -= (a0 * q_early) * ki32
                     if u < n_u - n_mv:
                         out[kv, c, u + n_mv] += late
                     if u >= n_mv:

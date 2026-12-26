@@ -68,6 +68,28 @@ class PatternPhase:
     factor_marginal: float = 1.0
 
 
+def _tone_period(f_cyc: float, min_symbols: int = 48, rel_tol: float = 5e-3,
+                 max_cycles: int = 32) -> tuple[int, int]:
+    """A tone of ``f_cyc`` cycles a symbol as ``q`` cycles in ``p`` whole
+    symbols: the fewest cycles that give at least ``min_symbols`` symbols
+    with the frequency within ``rel_tol``, else the closest of up to
+    ``max_cycles``. 150 MHz at 16 GBd is (107, 1), 0.3 % off; 600 MHz
+    (80, 3) and 1 GHz (48, 3), exact."""
+    best = None
+    for q in range(1, max_cycles + 1):
+        p = int(round(q / f_cyc))
+        if p < 2 * q + 1:
+            continue                                  # under two symbols a cycle
+        err = abs(q / p - f_cyc) / f_cyc
+        if p >= min_symbols and err <= rel_tol:
+            return p, q
+        if best is None or err < best[0] - 1e-12:
+            best = (err, p, q)
+    if best is None:
+        raise ValueError(f"a tone of {f_cyc} cycles a symbol is at or above Nyquist")
+    return best[1], best[2]
+
+
 _PATTERN_PHASE_TRACE: dict | None = None     # probes: a dict here receives the propagation's internals
 #: results of ``_pattern_phase_factor`` by a digest of their inputs, most
 #: recent last (about 2 MB each: the class densities)
@@ -83,7 +105,8 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
                           n_pre: int = 24, n_post: int = 64, n_steps: int = 600,
                           tol: float = 1e-3, onto_p0: bool | None = None, trust: float = 1e-3,
                           ki: float = 0.0, second_order: bool = True,
-                          kernel="auto") -> PatternPhase:
+                          kernel="auto", tone: tuple[float, float] | None = None,
+                          tone_windows: int = 16) -> PatternPhase:
     """The pattern-phase factor of a bang-bang loop on NRZ with a held DFE.
 
     The smear reads the bathtub as if the sampling phase and the data were
@@ -162,6 +185,24 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
     ``tol``: the chain's iteration budget and its stopping change of the
     marginal, relative to itself wherever the engine's density is above
     1e-6 of its peak (the tails converge last and set the factor).
+
+    ``tone`` = (amplitude [samples], cycles a symbol): one sinusoidal jitter
+    tone on either clock, driven through the chain (2026-12-26, ROADMAP P2
+    #45; see the comment at the loop). ``density`` is then the density the
+    engine's read was taken over, its hunting swung by what the loop leaves
+    of the tone, and the factor the chain's cycle-averaged joint over that
+    read -- the tone's following, its residue and the classes' correlation
+    under it all the chain's own. NRZ 16G on independent symbols, 0.05-0.1
+    UI at 60 MHz-1 GHz and 0.1-0.3 UI at 20-30 MHz against 2-16 seeds of
+    400k: the engine 0.75-1.18x the kernel at 16 mV (0.39-1.06x with the
+    no-tone factor), 0.70-1.47x at 12 mV (0.21-1.00x), 0.77-0.97x at 20 mV
+    (0.55-0.91x). At the preset's 3 mV, 8 seeds of 1M, the points not
+    warned on: 0.19-0.65x (0.00-0.39x) -- the chain's phase
+    density is the kernel's there (RMS 2.60 against 2.59 samples, the tails
+    within 25 %) and what is left sits in the error table (see ROADMAP).
+    A swing that takes the mass off the grid, like a mean that walks, is a
+    slipping loop: not converged, factor 1. ``tone_windows``: the most
+    periods of ``_tone_period`` walked.
     """
     from scipy.special import erf
 
@@ -203,7 +244,9 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
             h.update(np.ascontiguousarray(np.asarray(arr_in, dtype=np.float64)).tobytes())
         h.update(repr((osr, float(lock), float(noise_sigma), float(swing), int(n_dfe), float(kp),
                        float(edge_jitter_ui), n_hist, step, n_pre, n_post, n_steps, tol, onto_p0,
-                       trust, float(ki), second_order)).encode())
+                       trust, float(ki), second_order,
+                       None if tone is None else (float(tone[0]), float(tone[1]), tone_windows))
+                      ).encode())
         if edge_jitter is not None:
             for off in sorted({int(np.rint(lock + uu)) for uu in us}):
                 jit = edge_jitter(off)
@@ -398,14 +441,24 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
         v = x.reshape(n_q, 2, 2, n_u)
         return (v[:, 0, 0], v[:, 1, 1]), (v[:, 0, 1], v[:, 1, 0])
 
-    def advance(st: np.ndarray, out: np.ndarray) -> None:
+    def tables_at(shift: int, frac: float):
+        """The vote tables ``shift + frac`` bins along the grid, linear
+        between two bins and held at the ends (the kernel's arithmetic)."""
+        i0 = np.clip(np.arange(n_u) + shift, 0, n_u - 1)
+        i1 = np.clip(np.arange(n_u) + shift + 1, 0, n_u - 1)
+        w1 = np.float32(frac)
+        w0 = np.float32(1.0) - w1
+        return [tuple(t[:, i0] * w0 + t[:, i1] * w1 for t in pb) for pb in probs]
+
+    def advance(st: np.ndarray, out: np.ndarray, shift: int = 0, frac: float = 0.0) -> None:
         """One symbol. ``st`` = mass for the two pairing states, then (with
         the integral path) the same masses times the integrator's mean."""
         for o in out:
             o.fill(0.0)
         stay, late, early, extra = tmp
+        probs_n = probs if shift == 0 and frac == 0.0 else tables_at(shift, frac)
         for b in (0, 1):
-            p_stay, p_late, p_early = probs[b]
+            p_stay, p_late, p_early = probs_n[b]
             for i_j, j in enumerate((b, b + 2) if n_state == 4 else (b,)):
                 arrived = arr[i_j]
                 arrive(st[j], arrived)
@@ -511,9 +564,78 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
         p_la = np.ascontiguousarray(np.stack([probs[0][1], probs[1][1]]))
         p_ea = np.ascontiguousarray(np.stack([probs[0][2], probs[1][2]]))
 
-        def advance(st, out):    # noqa: F811 -- the same step, fused
+        def advance(st, out, shift=0, frac=0.0):    # noqa: F811 -- the same step, fused
             kernel(st, out, p_st, p_la, p_ea, n_hist, n_mv, float(ki), bool(second_order),
-                   float(dus))
+                   float(dus), int(shift), float(frac))
+    pc_tone = None
+    if tone is not None and tone[0] > 0.0 and tone[1] > 0.0:
+        # --- a sinusoidal jitter tone: the chain driven over the tone's period ---
+        # The data's edges sit theta_n = A sin(2 pi f n) from where they
+        # would be, and everything the chain reads -- the votes, the errors --
+        # is a function of the sampling phase *relative to the data*. The mass
+        # stays on the sampling phase (a vote moves whole bins); the vote
+        # tables are read at phase - theta, and each symbol's mass is counted
+        # at phase - theta for the read. The loop's following of the tone, the
+        # integrator's share of it and what is left on the sampler are then
+        # the chain's own, with the classes' correlation under the swing --
+        # which a static push off the lock (0.89-0.99 for +-0.08 UI) or a
+        # constant drift on the integrator's push (cancelled by its moment)
+        # did not give (ROADMAP P2 #45). The frequency is taken as q cycles
+        # in p whole symbols (within 0.5 %), so the driven chain is periodic
+        # and its fixed point is a cycle: windows of p symbols until the
+        # window's mean density repeats.
+        amp = float(tone[0])
+        p_sym, q_cyc = _tone_period(float(tone[1]))
+        theta = amp * np.sin(2.0 * np.pi * q_cyc * np.arange(p_sym + 1) / p_sym)   # the data edges [samples]
+        # the cycle is read at 32 symbols of each of its periods, evenly
+        # (the engine's own arcsine takes 32 points), or at all it has
+        n_read = min(p_sym, 32 * q_cyc)
+        read_at = set(np.unique(np.rint(np.arange(n_read) * (p_sym / n_read)).astype(int)).tolist())
+        acc = np.zeros((n_cls, n_u), dtype=np.float64)
+        prev_mix = None
+        for _w in range(max(int(tone_windows), 2)):
+            acc.fill(0.0)
+            for i_n in range(p_sym):
+                # the votes were cast on symbol n's samples: the tables at phase - theta_n
+                x_v = -theta[i_n] / dus
+                k_v = int(np.floor(x_v))
+                advance(cur, nxt_buf, k_v, x_v - k_v)
+                cur, nxt_buf = nxt_buf, cur
+                if i_n not in read_at:
+                    continue
+                tot = float(cur[0].sum() + cur[1].sum())
+                for o in cur:
+                    o /= tot
+                # symbol n + 1's mass, counted at its phase relative to the data
+                x_r = -theta[i_n + 1] / dus
+                k_r = int(np.floor(x_r))
+                w_r = x_r - k_r
+                m_n = cur[0] + cur[1]
+                for k_b, w_b in ((k_r, 1.0 - w_r), (k_r + 1, w_r)):
+                    if w_b <= 0.0 or abs(k_b) >= n_u:
+                        continue                    # nothing, or all of it off the grid
+                    if k_b >= 0:
+                        acc[:, k_b:] += w_b * m_n[:, :n_u - k_b]
+                    else:
+                        acc[:, :n_u + k_b] += w_b * m_n[:, -k_b:]
+            n_used += p_sym
+            acc /= len(read_at)
+            mix = acc.sum(axis=0) / dus
+            walk = abs(float(np.sum(mix * us) * dus) - mean0)
+            # a swing that carries the mass off the grid (half a UI either
+            # way) is a loop slipping, as a mean that walks off is
+            if walk > rms0 or float(acc.sum()) < 1.0 - 1e-3:
+                p_s = mix
+                done = False
+                break
+            if prev_mix is not None:
+                done = float(np.max(np.abs(mix[sig] / np.maximum(prev_mix[sig], 1e-300) - 1.0))) < tol
+            prev_mix = mix
+            p_s = mix
+            pc_tone = acc.copy()
+            if done:
+                break
+        n_steps = 0
     for _ in range(n_steps):
         n_used += 1
         advance(cur, nxt_buf)
@@ -536,7 +658,7 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
         if done:
             break
     mass = cur[:2]
-    pc = (mass[0] + mass[1]).astype(np.float64)
+    pc = (mass[0] + mass[1]).astype(np.float64) if pc_tone is None else pc_tone
     marginal_error = float(np.max(np.abs(p_s[sig] / p0[sig] - 1.0))) if sig.any() else 0.0
     if _PATTERN_PHASE_TRACE is not None:
         _PATTERN_PHASE_TRACE.update(us=us, p0=p0, p_s=p_s, p_err=p_err, pc_raw=pc.copy(), n_steps=n_used)
