@@ -16,7 +16,8 @@
 - **时钟剖面实测表**:示例 31 的链路 16 种子 × kp_shift 4–9 在 0.9.6 / 0.9.7 两套文件上同一脚本重跑:实测 CDR 误差差 ≤ 0.5 %、环路模型 ≤ 1.0 %、统计 BER ≤ 4.1 %;
   `docs/clock_profile.md` 的"未重跑"换成对照表。稳态 / 实测 1.11 / 1.25 / 1.46× 与 10-15 记的 1.14 / 1.34 / 1.70× 不同,两套文件上一样 —— 是其后的代码,不是剖面。
 - 坑两条(`cairn/engineering-pitfalls.md`):新读数要在它被用的工况上核;参数的类型标注在 Cython 编译的 Android 包里是真类型(Android 核对抓到 16 项红,已修)。
-- 验证:VERIFY_P45
+- 验证:全量 1500 项 —— 1498 通过、1 跳过、1 红(`_tone_period` 没从 `statistical` 重导出,布局检查抓到;补上后该文件重跑通过,全量没再跑);ruff;
+  Android 路径(三个引擎模块编 .so、删 .py、`HALO_NO_JIT=1`)相关 42 passed / 3 skipped;带音的读数 JIT 与非 JIT 逐位相同。
 
 ## 2026-12-25 · issue #151(pll_simulator v0.9.7):7 个时钟剖面重导;`approx` 默认绝对容差架空的断言(feat/clock-profiles-v0.9.7)
 

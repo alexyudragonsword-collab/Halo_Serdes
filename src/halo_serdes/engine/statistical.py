@@ -352,6 +352,7 @@ from .stat_loop import (  # noqa: F401
 )
 from .stat_pattern_phase import (  # noqa: F401
     _PATTERN_HISTORY, _PATTERN_PHASE_CACHE, _PATTERN_PHASE_CACHE_SIZE, _pattern_phase_factor,
+    _tone_period,
     _PATTERN_PHASE_TRACE, PatternPhase,
 )
 
