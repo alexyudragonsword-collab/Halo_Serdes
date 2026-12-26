@@ -24,6 +24,11 @@ the vote tables are read ``shift + frac`` bins along the phase grid from the
 mass's own bin -- linearly between two bins, held at the grid's ends -- so
 the mass stays on whole bins and nothing diffuses. ``(0, 0.0)`` is the step
 as it was, bit for bit.
+
+``n_field``: that many more pairs of pairing states after the chain's own,
+moved by the votes as the mass is and by the same push -- anything carried
+with the mass (the far history's fields: the engine puts into each, before
+the step, what the symbol leaving the window adds).
 """
 
 from __future__ import annotations
@@ -34,25 +39,33 @@ import numpy as np
 
 
 def chain_step_py(st, out, p_stay, p_late, p_early, n_hist, n_mv, ki, second_order, dus,
-                  shift=0, frac=0.0):
+                  shift=0, frac=0.0, n_field=0):
     """``out`` = the chain one symbol on from ``st`` (``out`` is overwritten)."""
-    n_state, n_cls, n_u = st.shape
+    n_all, n_cls, n_u = st.shape
+    n_state = n_all - 2 * n_field
     half = n_cls // 4
     f32 = np.float32
     ki32 = f32(ki)
     p5 = f32(0.5)
     out[:, :, :] = f32(0.0)
-    n_j = 2 if n_state == 4 else 1
+    n_own = 2 if n_state == 4 else 1
+    n_j = n_own + n_field
     moved = shift != 0 or frac != 0.0
     w1 = f32(frac)
     w0 = f32(1.0) - w1
     for b in range(2):
         for i_j in range(n_j):
-            j = b + 2 * i_j
+            if i_j < n_own:
+                j = b + 2 * i_j
+            else:
+                j = n_state + 2 * (i_j - n_own) + b
             if j < 2:
                 k_same, k_diff = b, 1 - b
-            else:
+            elif j < n_state:
                 k_same, k_diff = b + 2, 3 - b
+            else:
+                # a field: its own pair of pairing states, moved as the mass is
+                k_same, k_diff = j, j + 1 - 2 * b
             for c in range(n_cls):
                 # the two predecessors (h_n_hist either way); where h'_1 is
                 # set the history is complemented, the low bits read backwards
@@ -91,7 +104,7 @@ def chain_step_py(st, out, p_stay, p_late, p_early, n_hist, n_mv, ki, second_ord
                     out[ks, c, u] += a * q_stay
                     late = a * q_late
                     early = a * q_early
-                    if j >= 2:
+                    if 2 <= j < n_state:
                         a0 = (st[b, c1, u] + st[b, c2, u]) * p5
                         late += (a0 * q_late) * ki32
                         early -= (a0 * q_early) * ki32
@@ -153,7 +166,7 @@ def chain_step_py(st, out, p_stay, p_late, p_early, n_hist, n_mv, ki, second_ord
             dn_hi = u + 1
     fu = np.zeros(n_u, dtype=np.float32)
     fd = np.zeros(n_u, dtype=np.float32)
-    for k in range(4):
+    for k in range(n_all):
         for c in range(n_cls):
             # both fluxes from the mass before either moves
             for u in range(up_lo, up_hi):

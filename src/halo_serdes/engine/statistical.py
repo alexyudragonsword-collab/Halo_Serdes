@@ -371,9 +371,11 @@ from .stat_loop import (  # noqa: F401
     _warn_if_mm_cannot_hold, _warn_if_run_short_of_steady, _warn_if_slew_limited, _warn_if_tone_slips,
     _warn_if_underdamped,
 )
+from . import stat_pattern_phase as _stat_pp
 from .stat_pattern_phase import (  # noqa: F401
     _PATTERN_HISTORY, _PATTERN_PHASE_CACHE, _PATTERN_PHASE_CACHE_SIZE, _pattern_phase_factor,
-    _tone_period, _FOLLOW_ERRORS, _SETTLE_DFE, _JOINT_DFE_WITHOUT_A_TONE,
+    _tone_period, _FAR_HISTORY, _FAR_HISTORY_LAGS, _FOLLOW_ERRORS, _FOLLOW_REST,
+    _HELD_TAPS_AS_THE_ENGINE, _SETTLE_DFE, _UNDER_A_TONE_TOO, _JOINT_DFE_WITHOUT_A_TONE,
     _PATTERN_PHASE_TRACE, PatternPhase,
 )
 
@@ -723,6 +725,7 @@ def _stat_setup(cfg: LinkConfig, channel: ChannelModel | None = None,
     # node the time engine adds them at (the FFE on an ADC receiver), on the
     # victim pulse's time origin -- both start at their symbol's launch
     x_slicer, x_drift = [], []
+    x_drift_lag1 = []       # per drifting aggressor: sum of cursor x the next, phase mean
     for xp, ppm in x_in:
         xy = np.asarray(xp.y, dtype=np.float64)
         if ffe_taps is not None and len(ffe_taps) > 1:
@@ -734,10 +737,12 @@ def _stat_setup(cfg: LinkConfig, channel: ChannelModel | None = None,
         # aggressor's pulse in turn, equally often over a run -- its cursors
         # at each phase, and the ISI PDF averaged over them (the same for
         # every phase of the victim's, so taken once)
-        sets = []
+        sets, lag_1 = [], []
         for ph in range(osr):
             xc = baud_samples(xy, osr, ph) * swing      # cursors of a response, not symbols
+            lag_1.append(float(np.sum(xc[:-1] * xc[1:])))
             sets.append(xc[np.abs(xc) >= 1e-4 * np.abs(xc).max()] if xc.size else xc)
+        x_drift_lag1.append(float(np.mean(lag_1)))
         x_drift.append((sets, np.mean([isi_pdf(xc, levels_norm, v_centers, level_probs)
                                        for xc in sets], axis=0)))
     drift_projected = {}
@@ -1461,15 +1466,18 @@ def _stat_read(ctx: SimpleNamespace) -> StatResult:
                         x_grids = [(np.arange(xy.size, dtype=np.float64), xy) for xy in x_slicer]
                         drift_var = sum(sym_var * float(np.mean([np.sum(xc ** 2) for xc in sets]))
                                         for sets, _ in x_drift)
+                        drift_cov = sym_var * float(sum(ctx.x_drift_lag1))
 
-                        def x_var(pos, _g=x_grids, _d=drift_var, _sv=sym_var):
+                        def x_var(pos, lag=0, _g=x_grids, _d=(drift_var, drift_cov), _sv=sym_var):
+                            # lag 1: the covariance with the aggressors' ISI
+                            # one symbol later (their pulses outlast a symbol)
                             pos = np.atleast_1d(np.asarray(pos, dtype=np.float64))
-                            v = np.full(pos.shape, float(_d))
+                            v = np.full(pos.shape, float(_d[lag]))
                             for grid_x, xy in _g:
                                 for i_p, p in enumerate(pos):
                                     idx = np.arange(p % osr, xy.size, osr)
                                     xc = np.interp(idx, grid_x, xy) * swing
-                                    v[i_p] += _sv * float(np.sum(xc ** 2))
+                                    v[i_p] += _sv * float(np.sum(xc[lag:] * xc[:xc.size - lag]))
                             return v
                     dens_pp = bb_density
                     n_hist_tone = _TONE_CHAIN_HISTORY
@@ -1490,6 +1498,10 @@ def _stat_read(ctx: SimpleNamespace) -> StatResult:
                         edge_jitter_ui=bb_edge_jitter_ui(cfg), ki=ki_s, tone=tone_drive,
                         dfe_adapts=cfg.rx.dfe.adapt != "none" and cfg.rx.dfe.tap_limits is None,
                         level_adapts=cfg.rx.dfe.level_adapt == "sign_sign",
+                        held_offset=(float(phi_offsets[ctx.i_lock])
+                                     if _stat_pp._HELD_TAPS_AS_THE_ENGINE
+                                     and (tone_drive is None or _stat_pp._UNDER_A_TONE_TOO)
+                                     else None),
                         **({"n_hist": n_hist_tone} if tone_drive is not None else {}))
                     f_pp = (pattern_phase.factor if own_clock and voters <= 1
                             else pattern_phase.factor_marginal if voters <= 1 else 1.0)
