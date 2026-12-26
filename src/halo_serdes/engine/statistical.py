@@ -77,7 +77,17 @@ Non-LTI approximations (each cross-checked against the time engine):
   NRZ 16G 0.26-0.65x under 0.05-0.1 UI of SJ above its loop (0.04-0.27x left
   out) -- its hunting under the tone grows 11 % in the kernel, 2-4 % here,
   and the pattern-phase factor is left out where the tone swings the loop
-  more than its noise -- and 0.86-0.90x under DCD (ROADMAP P2 #45). A tone
+  more than its noise -- and 0.86-0.90x under DCD (ROADMAP P2 #45).
+  Since 2026-12-26 one tone whose period is at most 1024 symbols drives the
+  pattern-phase chain itself (``_pattern_phase_factor(tone=)``): the chain
+  follows it, leaves what it leaves and carries the classes' correlation
+  under the swing, and the factor is its cycle-averaged joint over the read
+  above. NRZ 16G on independent symbols, the points this engine does not
+  warn on (0.05-0.3 UI at 20 MHz-1 GHz): 0.75-1.18x at 16 mV (0.39-1.06x
+  until then), 0.70-1.47x at 12 mV (0.21-1.00x), 0.77-0.97x at 20 mV; at
+  the preset's 3 mV 0.19-0.65x (0.00-0.39x) -- what is left there is not
+  the phase (ROADMAP P2 #45). Two tones, or a slower one, are read as
+  before. A tone
   the loop must follow faster than ~0.4 of its slew, or a phase error past
   0.1 UI RMS, slips the kernel's cycles: warned, not modelled. A bang-bang loop's phase is not Gaussian about the
   lock: its detector saturates, so beyond ~2 sigma the density's tails are
@@ -310,6 +320,16 @@ from .static_link import _levels
 # The engine's parts (split out 2026-10-30), under the names callers and
 # tests have always imported from here. Rebinding one here does not reach
 # the part that reads it: a probe sets stat_pattern_phase._PATTERN_PHASE_TRACE.
+#: a single SJ tone is driven through the pattern-phase chain when its period
+#: is at most this many symbols (slower tones are followed: little is left)
+_TONE_CHAIN = True
+_TONE_CHAIN_MAX_PERIOD = 1024
+#: symbols of history the driven chain conditions on: it walks 5-8 periods of
+#: the tone where the undriven one takes 170 steps, and its factor at 8 is
+#: within 4 % of 12's at a sixteenth of the classes (NRZ 16G at 16 mV, 0.05 /
+#: 0.1 UI at 60-600 MHz: 1.382 / 1.785 / 1.091 / 1.715 against 1.378 / 1.854 /
+#: 1.073 / 1.733; 6 reads 6-10 % low)
+_TONE_CHAIN_HISTORY = 8
 from .stat_pdf import (  # noqa: F401
     _BINNED_NEIGHBOURS, _convolve_centred, isi_pdf, _pair_isi_pdfs, _shift_add,
 )
@@ -332,6 +352,7 @@ from .stat_loop import (  # noqa: F401
 )
 from .stat_pattern_phase import (  # noqa: F401
     _PATTERN_HISTORY, _PATTERN_PHASE_CACHE, _PATTERN_PHASE_CACHE_SIZE, _pattern_phase_factor,
+    _tone_period,
     _PATTERN_PHASE_TRACE, PatternPhase,
 )
 
@@ -1390,8 +1411,16 @@ def _stat_read(ctx: SimpleNamespace) -> StatResult:
                 # noise: the factor is the chain over the read without the tone,
                 # and on a read with it collapsed (NRZ 16G preset, 0.5 / 1 UI at
                 # 1 GHz: 6e-4 / 2e-6, the BER falling as the tone grew)
+                # One tone with a period the chain can walk is driven through
+                # the chain itself instead (_pattern_phase_factor's ``tone``):
+                # its joint is then the read's, whatever the tone's size
+                tones_cfg = sj_tones(cfg)
+                tone_drive = None
+                if (_TONE_CHAIN and len(tones_cfg) == 1 and sj_d.size > 1
+                        and cfg.symbol_rate / tones_cfg[0][1] <= _TONE_CHAIN_MAX_PERIOD):
+                    tone_drive = (tones_cfg[0][0] * osr, tones_cfg[0][1] / cfg.symbol_rate)
                 votes_hold = (loop_sol.sigma_untracked_ui <= loop_sol.sigma_self_ui
-                              and sj_rms <= loop_sol.sigma_self_ui
+                              and (sj_rms <= loop_sol.sigma_self_ui or tone_drive is not None)
                               and (loop_sol.damping is None
                                    or loop_sol.damping >= _BB_DAMPING_WARN))
                 if (n_levels == 2 and n_dfe > 0 and not pr_active and mlsd_mem == 0 and kp_s > 0
@@ -1421,10 +1450,16 @@ def _stat_read(ctx: SimpleNamespace) -> StatResult:
                                     xc = np.interp(idx, grid_x, xy) * swing
                                     v[i_p] += _sv * float(np.sum(xc ** 2))
                             return v
+                    dens_pp = bb_density
+                    if tone_drive is not None:
+                        # the density the read above was taken over: the hunting's, swung
+                        dens_pp = np.sum([w * np.interp(bb_u - dj, bb_u, bb_density, left=0.0, right=0.0)
+                                          for dj, w in zip(sj_d, sj_w)], axis=0)
                     pattern_phase = _pattern_phase_factor(
-                        pulse, pulse_pre, osr, lock, noise_sigma, swing, n_dfe, bb_u, bb_density,
+                        pulse, pulse_pre, osr, lock, noise_sigma, swing, n_dfe, bb_u, dens_pp,
                         kp_s, edge_jitter=_jit_at, xtalk_var=x_var,
-                        edge_jitter_ui=bb_edge_jitter_ui(cfg), ki=ki_s)
+                        edge_jitter_ui=bb_edge_jitter_ui(cfg), ki=ki_s, tone=tone_drive,
+                        **({"n_hist": _TONE_CHAIN_HISTORY} if tone_drive is not None else {}))
                     f_pp = (pattern_phase.factor if own_clock and voters <= 1
                             else pattern_phase.factor_marginal if voters <= 1 else 1.0)
                     ber *= f_pp

@@ -155,6 +155,79 @@ def test_jtol_reads_the_statistical_engine_at_a_deep_threshold():
         jitter_tolerance(cfg, [1e9], engine="kernel")
 
 
+def _nrz16(noise):
+    cfg = load_preset("NRZ 16G mixed-signal")
+    return dataclasses.replace(cfg, rx=dataclasses.replace(cfg.rx, noise_rms=noise))
+
+
+def test_a_tone_period_is_whole_cycles_in_whole_symbols():
+    from halo_serdes.engine.stat_pattern_phase import _tone_period
+
+    assert _tone_period(150e6 / 16e9) == (107, 1)          # 0.3 % off
+    assert _tone_period(600e6 / 16e9) == (80, 3)           # exact
+    assert _tone_period(1e9 / 16e9) == (48, 3)             # 16 symbols a cycle: three of them
+    assert _tone_period(20e6 / 16e9) == (800, 1)
+    for f_cyc in (0.0031, 0.0094, 0.02, 0.11, 0.37, 0.49):
+        p, q = _tone_period(f_cyc)
+        assert p >= 2 * q + 1 and abs(q / p - f_cyc) <= 0.02 * f_cyc
+    with pytest.raises(ValueError, match="Nyquist"):
+        _tone_period(0.5)
+
+
+@pytest.mark.needs_jit
+def test_a_tone_is_driven_through_the_pattern_phase_chain():
+    """ROADMAP P2 #45: with the no-tone factor the NRZ 16G read sat 0.39x the
+    kernel at 0.1 UI, 150 MHz (16 mV, independent symbols) and 0.21x at
+    12 mV -- the phase and the data are correlated more under the swing than
+    without it, and the residue's own density is not the hunting's swung.
+    The tone drives the chain itself now. Time engine, 4 seeds of 400k
+    independent symbols (2026-12-26): 2.42e-4 (382 errors) and 7.42e-5 (117)."""
+    from halo_serdes.engine import statistical as S
+
+    for noise, td, lo_old in ((0.016, 2.424e-4, 0.5), (0.012, 7.424e-5, 0.3)):
+        cfg = _with(_nrz16(noise), sj_ui=0.1, sj_freq=150e6)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            new = run_statistical(cfg)
+            S._TONE_CHAIN = False
+            try:
+                old = run_statistical(cfg)
+            finally:
+                S._TONE_CHAIN = True
+        pp = new.extras["pattern_phase"]
+        assert pp.converged and pp.steps % 107 == 0        # whole periods of the tone
+        assert pp.factor > 1.5 > old.extras["pattern_phase"].factor
+        assert 0.6 < new.ber / td < 1.2                    # 0.75 / 0.70
+        assert old.ber / td < lo_old                       # 0.39 / 0.21
+
+
+def test_a_followed_tone_and_a_slow_one_keep_their_reads():
+    """Below the chain's longest period (1024 symbols: 15.6 MHz at 16 GBd) a
+    tone is followed and read as before; at 20-60 MHz the driven read sits
+    within 25 % of the kernel's (0.89-1.18x, 2-4 seeds of 400k at 16 mV)."""
+    cfg = _nrz16(0.016)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        slow = run_statistical(_with(cfg, sj_ui=0.2, sj_freq=5e6))
+        mid = run_statistical(_with(cfg, sj_ui=0.2, sj_freq=20e6))
+    assert slow.extras["pattern_phase"].steps < 400        # the undriven chain
+    assert mid.extras["pattern_phase"].steps % 800 == 0 and mid.extras["pattern_phase"].converged
+    assert mid.ber / 5.203e-5 == pytest.approx(0.89, abs=0.12)      # 41 errors in the time engine
+
+
+def test_a_swing_off_the_chains_grid_carries_no_factor():
+    """Half a UI of tone above the loop: the kernel slips (BER 0.49), the
+    chain's mass leaves its grid of +-half a UI, and the read is the smear's
+    alone -- warned, as before. (The first cut raised here: the shift of the
+    read ran past the grid.)"""
+    cfg = _with(_nrz16(0.016), sj_ui=0.5, sj_freq=1e9)
+    with pytest.warns(UserWarning, match="SJ tone"):
+        res = run_statistical(cfg)
+    pp = res.extras["pattern_phase"]
+    assert pp is not None and not pp.converged and pp.factor == 1.0
+    assert res.ber > 1e-2
+
+
 def test_the_slew_line_is_where_the_warning_starts():
     """``tone_slew_limit_ui`` is the amplitude at which ``tone_slew_fraction``
     reaches ``TONE_SLIP_FRACTION``, at a fixed gain: the line the deep-BER
