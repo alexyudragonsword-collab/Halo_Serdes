@@ -195,10 +195,41 @@ so those lines (55 and 19 fs RMS) were in every run that used the two files.
 
 What the change does to results here: example 31 (the integer SSPLL and the
 CPPLL, both scaled to 200 fs) moves by at most 4 fs of CDR tracking error and
-one digit of statistical BER, its BER counts and eye heights not at all. The
-measured tables further down this page were taken on the 0.9.6 files and have
-not been re-run; they use those two profiles scaled to a fixed RMS, where the
-shape changed by 0.6 dB at most.
+one digit of statistical BER, its BER counts and eye heights not at all.
+
+The measurements further down this page use those two profiles on example 31's
+link. Re-measured on 2026-12-26 with one script on both file sets (112 GBd PAM4
+ADC, both clocks scaled to 200 fs, 16 seeds of 200k symbols per point, today's
+code; the CDR error is the 16-seed RMS, the model is read on seed 3's taps):
+
+| example 31's link, 16 seeds | kp_shift 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|
+| SSPLL: measured, 0.9.6 files [samples] | 0.287 | 0.353 | 0.438 | 0.533 | 0.615 | 0.672 |
+| SSPLL: measured, 0.9.7 files [samples] | 0.288 | 0.354 | 0.438 | 0.531 | 0.613 | 0.669 |
+| SSPLL: model of the run / measured | 0.99 | 0.99 | 0.98 | 0.96 | 0.95 | 0.94 |
+| SSPLL: steady state / measured | 1.00 | 1.01 | 1.04 | 1.11 | 1.25 | 1.46 |
+| SSPLL: statistical / time BER (errors counted) | 0.58 (9) | 0.69 (12) | 0.78 (23) | 0.83 (59) | 1.09 (113) | 1.05 (219) |
+| CPPLL: measured, 0.9.6 files [samples] | 0.279 | 0.355 | 0.444 | 0.541 | 0.623 | 0.680 |
+| CPPLL: measured, 0.9.7 files [samples] | 0.279 | 0.355 | 0.445 | 0.542 | 0.625 | 0.682 |
+| CPPLL: model of the run / measured | 0.99 | 0.99 | 0.98 | 0.97 | 0.96 | 0.95 |
+| CPPLL: steady state / measured | 1.00 | 1.02 | 1.05 | 1.12 | 1.27 | 1.48 |
+| CPPLL: statistical / time BER (errors counted) | 1.24 (4) | 1.20 (7) | 1.64 (12) | 0.90 (63) | 0.87 (169) | 0.86 (322) |
+
+Between the two file sets the measured error moves by at most 0.5 %, the loop
+model by 1.0 % and the statistical BER by 4.1 % (SSPLL at kp_shift 8-9, where
+the curve changed most, 0.6 dB at 19 MHz). Hold range over wander on these
+loops is 15.5-38.5x on both sets, within 1.2 % of each other.
+
+Two things this table is not. The dated figures below ("How well it holds",
+"A run is not the steady state") are records of the code at their dates -- the
+steady state read 1.14 / 1.34 / 1.70x the 16-seed RMS at kp_shift 7 / 8 / 9 on
+2026-10-15 and reads 1.11 / 1.25 / 1.46x here, and 1.11 / 1.26 / 1.47x on the
+old files with the same code: the difference is the code since then, not the
+profiles (the loop model was changed on 2026-10-28 and 2026-10-30, see below;
+which change moved this ratio was not traced). And the statistical /
+time ratio at kp_shift 4-6 is on 4-23 errors. Not re-run: the kernel's
+loss-of-lock sweep over PRBS7Q-15Q (140 runs); the ratio it is compared with
+moved by under 1 %.
 
 ## Vendored code
 
@@ -262,6 +293,10 @@ measurements of the recovered clock minus the Tx clock, mean removed):
 | same, clean channel, no noise | 4 / 6 / 8 | 0.82 / 0.95 / 1.08 |
 | 112 GBd PAM4 ADC, SSPLL scaled to 200 fs | 5 / 7 / 9 | 1.02 / 1.23 / 0.96 |
 | same, RMS over six seeds, the model a run from rest (2026-10-15) | 4 / 7 / 9 | 1.06 / 1.10 / 1.09 |
+
+(The two 112 GBd rows as read today, on the 0.9.7 profile files: the table under
+"Shipped profiles" above. Six seeds against the run-from-rest model read 1.03 /
+1.10 / 1.13 at kp_shift 4 / 7 / 9 there.)
 
 (The ADC row is example 31's printout, 2026-10-14 full-size rerun after
 ROADMAP P2 #24: the model's detector reads the slicer input after the DFE, as
