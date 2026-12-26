@@ -87,7 +87,20 @@ Non-LTI approximations (each cross-checked against the time engine):
   until then), 0.70-1.47x at 12 mV (0.21-1.00x), 0.77-0.97x at 20 mV; at
   the preset's 3 mV 0.19-0.65x (0.00-0.39x) -- what is left there is not
   the phase (ROADMAP P2 #45). Two tones, or a slower one, are read as
-  before. A tone
+  before. Later the same day the joint read got the receiver's own DFE:
+  the taps where a sign-sign loop settles on the chain's joint (a balance
+  of medians: tap 1 sits 0.9-2.4 mV above the lock's cursor on this
+  preset, as in the time engine) and each class's own run of errors (1.9
+  per fresh error at 3 mV, the two-state chain 1.3). Against 8 seeds of 1M
+  symbols, 0.05-0.2 UI at 20 MHz-1 GHz: 0.95-1.17x at 16 mV (0.73-1.02x
+  without), 0.82-1.14x at 12 mV (0.56-0.75x), 0.68-1.59x at 6-8 mV
+  (0.32-0.86x), 0.77-1.09x at 3 mV (0.28-0.49x) -- the 4e5-symbol runs
+  above ended before the kernel's taps had settled and read 10-30 % fewer
+  errors. With no tone the read is as before: it already runs high in the
+  deep (1.29x at 8 mV + 0.019 UI of RJ; 2.3e-8 at the preset's 3 mV where
+  the kernel made 9 errors in 7.65e8 symbols) and the settled taps would
+  take it higher, so the read steps up where a tone comes on (x1.8 at
+  3 mV, x1.08 at 16 mV; ROADMAP P2 #45). A tone
   the loop must follow faster than ~0.4 of its slew, or a phase error past
   0.1 UI RMS, slips the kernel's cycles: warned, not modelled. A bang-bang loop's phase is not Gaussian about the
   lock: its detector saturates, so beyond ~2 sigma the density's tails are
@@ -330,6 +343,14 @@ _TONE_CHAIN_MAX_PERIOD = 1024
 #: 0.1 UI at 60-600 MHz: 1.382 / 1.785 / 1.091 / 1.715 against 1.378 / 1.854 /
 #: 1.073 / 1.733; 6 reads 6-10 % low)
 _TONE_CHAIN_HISTORY = 8
+#: ... and 10 where the cursors beyond 8 are not small against the noise
+#: (their RSS above half its sigma: the NRZ 16G preset's 5.7 mV below
+#: 11 mV). At 3 mV the read under 0.1 UI at 60 MHz-1 GHz is 0.46-1.32x the
+#: kernel with 8, 0.51-1.12x with 10, 0.53-0.99x with 12 -- at 8.4 / 10.9 /
+#: 22.4 s a run: the errors there sit after a run of 12 symbols and more
+#: (the loop without a vote, the pulse's tail lined up), and what 10 does
+#: not reach no affordable history does (ROADMAP P2 #45)
+_TONE_CHAIN_HISTORY_DEEP = 10
 from .stat_pdf import (  # noqa: F401
     _BINNED_NEIGHBOURS, _convolve_centred, isi_pdf, _pair_isi_pdfs, _shift_add,
 )
@@ -352,7 +373,7 @@ from .stat_loop import (  # noqa: F401
 )
 from .stat_pattern_phase import (  # noqa: F401
     _PATTERN_HISTORY, _PATTERN_PHASE_CACHE, _PATTERN_PHASE_CACHE_SIZE, _pattern_phase_factor,
-    _tone_period,
+    _tone_period, _FOLLOW_ERRORS, _SETTLE_DFE, _JOINT_DFE_WITHOUT_A_TONE,
     _PATTERN_PHASE_TRACE, PatternPhase,
 )
 
@@ -1451,7 +1472,15 @@ def _stat_read(ctx: SimpleNamespace) -> StatResult:
                                     v[i_p] += _sv * float(np.sum(xc ** 2))
                             return v
                     dens_pp = bb_density
+                    n_hist_tone = _TONE_CHAIN_HISTORY
                     if tone_drive is not None:
+                        y_far = np.asarray(pulse.y, dtype=np.float64)
+                        k_far = (int(np.argmax(np.abs(y_far))) + lock
+                                 + np.arange(_TONE_CHAIN_HISTORY + 1, 65) * osr)
+                        far_rss = swing * float(np.sqrt(np.sum(np.interp(
+                            k_far, np.arange(y_far.size), y_far, left=0.0, right=0.0) ** 2)))
+                        if far_rss > 0.5 * noise_sigma:
+                            n_hist_tone = _TONE_CHAIN_HISTORY_DEEP
                         # the density the read above was taken over: the hunting's, swung
                         dens_pp = np.sum([w * np.interp(bb_u - dj, bb_u, bb_density, left=0.0, right=0.0)
                                           for dj, w in zip(sj_d, sj_w)], axis=0)
@@ -1459,7 +1488,9 @@ def _stat_read(ctx: SimpleNamespace) -> StatResult:
                         pulse, pulse_pre, osr, lock, noise_sigma, swing, n_dfe, bb_u, dens_pp,
                         kp_s, edge_jitter=_jit_at, xtalk_var=x_var,
                         edge_jitter_ui=bb_edge_jitter_ui(cfg), ki=ki_s, tone=tone_drive,
-                        **({"n_hist": _TONE_CHAIN_HISTORY} if tone_drive is not None else {}))
+                        dfe_adapts=cfg.rx.dfe.adapt != "none" and cfg.rx.dfe.tap_limits is None,
+                        level_adapts=cfg.rx.dfe.level_adapt == "sign_sign",
+                        **({"n_hist": n_hist_tone} if tone_drive is not None else {}))
                     f_pp = (pattern_phase.factor if own_clock and voters <= 1
                             else pattern_phase.factor_marginal if voters <= 1 else 1.0)
                     ber *= f_pp

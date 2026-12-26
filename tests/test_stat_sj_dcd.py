@@ -180,11 +180,15 @@ def test_a_tone_is_driven_through_the_pattern_phase_chain():
     kernel at 0.1 UI, 150 MHz (16 mV, independent symbols) and 0.21x at
     12 mV -- the phase and the data are correlated more under the swing than
     without it, and the residue's own density is not the hunting's swung.
-    The tone drives the chain itself now. Time engine, 4 seeds of 400k
-    independent symbols (2026-12-26): 2.42e-4 (382 errors) and 7.42e-5 (117)."""
+    The tone drives the chain itself now. Time engine, 8 seeds of 1M
+    independent symbols, the seeds without a slip, after the first quarter
+    (2026-12-26): 2.478e-4 (739 errors) and 9.275e-5 (484) -- the 400k runs
+    first quoted here (2.42e-4, 7.42e-5) ended before the DFE's taps had
+    settled. The engine 0.95x / 0.82x with the joint read's own DFE
+    (``test_pattern_phase``), 0.73x / 0.56x without."""
     from halo_serdes.engine import statistical as S
 
-    for noise, td, lo_old in ((0.016, 2.424e-4, 0.5), (0.012, 7.424e-5, 0.3)):
+    for noise, td, lo_old in ((0.016, 2.478e-4, 0.5), (0.012, 9.275e-5, 0.3)):
         cfg = _with(_nrz16(noise), sj_ui=0.1, sj_freq=150e6)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -197,14 +201,16 @@ def test_a_tone_is_driven_through_the_pattern_phase_chain():
         pp = new.extras["pattern_phase"]
         assert pp.converged and pp.steps % 107 == 0        # whole periods of the tone
         assert pp.factor > 1.5 > old.extras["pattern_phase"].factor
-        assert 0.6 < new.ber / td < 1.2                    # 0.75 / 0.70
-        assert old.ber / td < lo_old                       # 0.39 / 0.21
+        assert 0.7 < new.ber / td < 1.15                   # 0.95 / 0.82
+        assert old.ber / td < lo_old                       # 0.38 / 0.17
 
 
 def test_a_followed_tone_and_a_slow_one_keep_their_reads():
     """Below the chain's longest period (1024 symbols: 15.6 MHz at 16 GBd) a
     tone is followed and read as before; at 20-60 MHz the driven read sits
-    within 25 % of the kernel's (0.89-1.18x, 2-4 seeds of 400k at 16 mV)."""
+    within 25 % of the kernel's (1.11-1.17x at 16 mV; 8 seeds of 1M, the
+    seeds without a slip, after the first quarter: 0.2 UI at 20 MHz 4.477e-5,
+    267 errors)."""
     cfg = _nrz16(0.016)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -212,7 +218,7 @@ def test_a_followed_tone_and_a_slow_one_keep_their_reads():
         mid = run_statistical(_with(cfg, sj_ui=0.2, sj_freq=20e6))
     assert slow.extras["pattern_phase"].steps < 400        # the undriven chain
     assert mid.extras["pattern_phase"].steps % 800 == 0 and mid.extras["pattern_phase"].converged
-    assert mid.ber / 5.203e-5 == pytest.approx(0.89, abs=0.12)      # 41 errors in the time engine
+    assert mid.ber / 4.477e-5 == pytest.approx(1.17, abs=0.12)
 
 
 def test_a_swing_off_the_chains_grid_carries_no_factor():
