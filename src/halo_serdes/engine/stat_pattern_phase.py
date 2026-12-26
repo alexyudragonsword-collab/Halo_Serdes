@@ -66,6 +66,23 @@ class PatternPhase:
     #: the classes' correlation (``density`` in place of the class
     #: densities): a lane on another lane's clock (``own_clock=False``)
     factor_marginal: float = 1.0
+    #: where a sign-sign DFE's taps settle on the chain's joint [V] (the
+    #: joint is read through them under a tone, see ``_pattern_phase_factor``),
+    #: or None: no adaptation, fixed limits, or the balance not found
+    dfe_taps: np.ndarray | None = None
+
+
+#: the joint read's own DFE (see ``_pattern_phase_factor``): the taps where a
+#: sign-sign loop settles, and each class's own run of errors. Off, the
+#: read until 2026-12-26 (the tests' comparison)
+_SETTLE_DFE = True
+_FOLLOW_ERRORS = True
+#: ... and without a tone too. Held off: the read with no tone already runs
+#: high in the deep (NRZ 16G: 1.29x the time engine at 8 mV + 0.019 UI of
+#: RJ, 73 errors; at the preset's 3 mV 2.3e-8 against 9 errors in 7.65e8
+#: symbols, 1.2e-8) and the settled taps, right as they are, take it to
+#: 1.64x and 4.1e-8 (ROADMAP P2 #45)
+_JOINT_DFE_WITHOUT_A_TONE = False
 
 
 def _tone_period(f_cyc: float, min_symbols: int = 48, rel_tol: float = 5e-3,
@@ -106,7 +123,8 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
                           tol: float = 1e-3, onto_p0: bool | None = None, trust: float = 1e-3,
                           ki: float = 0.0, second_order: bool = True,
                           kernel="auto", tone: tuple[float, float] | None = None,
-                          tone_windows: int = 16) -> PatternPhase:
+                          tone_windows: int = 16, dfe_taps=None, dfe_adapts: bool = False,
+                          level_adapts: bool = True) -> PatternPhase:
     """The pattern-phase factor of a bang-bang loop on NRZ with a held DFE.
 
     The smear reads the bathtub as if the sampling phase and the data were
@@ -158,7 +176,8 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
     how far it sits from ``density``.
 
     Each class's errors at each phase: the data sample's conditioned
-    cursors on the receiver's pulse, the DFE's taps held at the lock, the
+    cursors on the receiver's pulse, the DFE's taps held at the lock (for
+    the joint read: where they settle, see below), the
     transmitter's edge jitter from the engine's own per-phase tables
     (``edge_jitter(offset)``, the own two edges exact) and the rest
     Gaussian, with the engine's error-propagation chain; the model's own
@@ -203,6 +222,37 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
     A swing that takes the mass off the grid, like a mean that walks, is a
     slipping loop: not converged, factor 1. ``tone_windows``: the most
     periods of ``_tone_period`` walked.
+
+    **The joint read's own DFE** (2026-12-26, ROADMAP P2 #45). ``read_indep``
+    stands in for the engine's read: the taps at the lock's cursors, a wrong
+    decision passed on through tap 1 whatever the class. Under a tone the
+    joint is read through what the receiver does instead:
+
+    * ``dfe_adapts``: the taps where a sign-sign DFE settles on the chain's
+      joint (``settle_taps``; ``level_adapts``: the level its error is
+      measured from follows too). ``PatternPhase.dfe_taps``; ``dfe_taps=``
+      puts them there by hand.
+    * the errors one error leaves behind it, per class: the next symbol's
+      class with its margin moved the way this class's next symbol says.
+
+    With both the NRZ 16G preset reads 0.95-1.17x the time engine at 16 mV
+    (0.73-1.02x without; 0.05-0.2 UI at 20 MHz-1 GHz), 0.82-1.14x at 12 mV
+    (0.56-0.75x), 0.68-1.59x at 6-8 mV (0.32-0.86x) and 0.77-1.09x at 3 mV
+    (0.28-0.49x; 0.52-0.57x where the kernel slips in some seeds) -- 8 seeds
+    of 1M independent symbols, the seeds without a slip, errors after the
+    first quarter: the taps take 2-4e5 symbols to settle and the runs of
+    4e5 the figures above come from read 10-30 % fewer errors. What is
+    left: the errors sit after runs longer than the classes remember
+    (ROADMAP P2 #45).
+
+    With no tone the read is left as it was (``_JOINT_DFE_WITHOUT_A_TONE``):
+    the taps settle all the same (``dfe_taps`` reports them: within 0.2 mV
+    of the time engine's), but that read already runs high in the deep and
+    they would take it higher -- 8 mV + 0.019 UI of RJ: 1.29x the time
+    engine, 1.64x with them; the preset's 3 mV: 2.3e-8 and 4.1e-8 against
+    9 errors in 7.65e8 symbols (1.2e-8). So the read steps up where a tone
+    comes on:
+    x1.8 at 3 mV, x1.3 at 8 mV, x1.08 at 16 mV.
     """
     from scipy.special import erf
 
@@ -245,7 +295,10 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
         h.update(repr((osr, float(lock), float(noise_sigma), float(swing), int(n_dfe), float(kp),
                        float(edge_jitter_ui), n_hist, step, n_pre, n_post, n_steps, tol, onto_p0,
                        trust, float(ki), second_order,
-                       None if tone is None else (float(tone[0]), float(tone[1]), tone_windows))
+                       None if tone is None else (float(tone[0]), float(tone[1]), tone_windows),
+                       None if dfe_taps is None else tuple(float(t) for t in dfe_taps),
+                       bool(dfe_adapts), bool(level_adapts), _SETTLE_DFE, _FOLLOW_ERRORS,
+                       _JOINT_DFE_WITHOUT_A_TONE)
                       ).encode())
         if edge_jitter is not None:
             for off in sorted({int(np.rint(lock + uu)) for uu in us}):
@@ -277,59 +330,133 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
     # --- the data sample at every phase: conditioned cursors, DFE held at the lock, rest Gaussian ---
     pos = peak + lock + us                                              # (n_phase,)
     c_post = at(pos[None, :] + ks[:, None] * osr)                      # (n_hist, n_phase)
-    r = c_post.copy()
-    if n_dfe > 0:
-        m_d = min(n_dfe, n_hist)
-        r[:m_d] -= at(peak + lock + ks[:m_d] * osr)[:, None]
-    margin = swing * (at(pos)[None, :] + hist @ r + at(pos - osr)[None, :] * nxt[:, None])
+    m_d = min(n_dfe, n_hist) if n_dfe > 0 else 0
+    taps = at(peak + lock + ks[:m_d] * osr)
+    if dfe_taps is not None and m_d:
+        taps = np.asarray(dfe_taps, dtype=np.float64)[:m_d]
+    base_margin = swing * (at(pos)[None, :] + hist @ c_post + at(pos - osr)[None, :] * nxt[:, None])   # no DFE
     var_rest = noise_sigma ** 2 + swing ** 2 * np.sum(at(pos[None, :] + k_rand[:, None] * osr) ** 2, axis=0)
     if xtalk_var is not None:
         var_rest = var_rest + np.asarray(xtalk_var(pos), dtype=np.float64)
-    p_err = np.zeros((n_cls, us.size))
-    p_ep = np.zeros((n_cls, us.size))      # P(error | the previous decision was wrong)
-    # a wrong previous decision feeds the wrong level back through tap 1: the
-    # sample moves by 2 swing h1(lock) either way (the engine's two-state chain)
-    step = 2.0 * swing * at(peak + lock + osr) if n_dfe > 0 else 0.0
     kernels: dict = {}
-    for iu, uu in enumerate(us):
-        off_s = int(np.rint(lock + uu))
-        jit = edge_jitter(off_s) if edge_jitter is not None else None
-        if jit is None:
-            s_tot = np.sqrt(max(var_rest[iu], (swing * 1e-6) ** 2))
-            p_err[:, iu] = ncdf(-margin[:, iu] / s_tot)
-            p_ep[:, iu] = 0.5 * (ncdf(-(margin[:, iu] - step) / s_tot) + ncdf(-(margin[:, iu] + step) / s_tot))
-            continue
-        # the own two edges' exact kernel per neighbour pattern, applied on a
-        # grid of margins and read back per class (the grid on the noise, or
-        # on the jitter itself where the receiver has none)
-        dv = (noise_sigma if noise_sigma > 0.0 else max(float(np.max(jit.sigma)), swing * 1e-3)) / 6.0
-        for sp in (-1.0, 1.0):
-            for sn in (-1.0, 1.0):
-                sel = (hist[:, 0] == sp) & (nxt == sn)
-                # the tables' bins run (this symbol, the next, the previous):
-                # _BINNED_NEIGHBOURS = (-1, 1) are cursor offsets, c(-1) is
-                # the symbol after this one. Read the other way round the
-                # classes that err most (a transition next, none before) got
-                # the weak kernel of the edge behind them, and the model's
-                # bathtub sat 2-3.5x under the engine's off the lock
-                combo = (1, int(sn > 0), int(sp > 0))
-                if (off_s, combo) not in kernels:
-                    ker, lo = jit.kernel(combo, dv)
-                    kernels[(off_s, combo)] = (ker, (lo + np.arange(ker.size)) * dv)
-                ker, x = kernels[(off_s, combo)]
-                s_tot = np.sqrt(var_rest[iu] + float(jit.rest[combo]) ** 2)
-                m_sel = margin[sel, iu]
-                mg = np.linspace(m_sel.min() - step, m_sel.max() + step, 385)
-                pg = (ncdf(-(mg[:, None] + x[None, :]) / s_tot) * ker[None, :]).sum(axis=1)
-                p_err[sel, iu] = np.interp(m_sel, mg, pg)
-                p_ep[sel, iu] = 0.5 * (np.interp(m_sel - step, mg, pg) + np.interp(m_sel + step, mg, pg))
-    # DFE error propagation as the engine applies it: the chain over the
-    # marginal rates at each phase (ser / (1 - p_ep + ser)), one factor per
-    # phase on every class -- per class it overstates the lock point 1.6x
+
+    def error_table(tap_vals, follow):
+        """P(error | class, phase) with the DFE at ``tap_vals`` [cursor
+        units], and the chance of an error given a wrong decision behind it.
+        ``follow`` False: the previous decision fed back through tap 1
+        either way, whatever the class (the engine's two-state chain).
+        True: the class *after* this one, its margin moved by 2 tap 1 the
+        way this class's next symbol says -- against it across a
+        transition, for it without one. The fresh errors sit on a
+        transition (the last symbol of a run, sampled late: every one of
+        109 on the NRZ 16G preset at 3 mV under 0.1 UI of SJ), so the next
+        symbol errs about every other time, not every fourth: the time
+        engine 1.89 errors per fresh one, the two-state chain 1.25-1.35."""
+        margin = base_margin - swing * (hist[:, :m_d] @ tap_vals)[:, None] if m_d else base_margin
+        p_e = np.zeros((n_cls, us.size))
+        p_w = np.zeros((n_cls, us.size))
+        # a wrong previous decision feeds the wrong level back through tap 1: the
+        # sample moves by 2 swing h1(lock) either way (the engine's two-state chain)
+        step = 2.0 * swing * float(tap_vals[0]) if m_d else 0.0
+        for iu, uu in enumerate(us):
+            off_s = int(np.rint(lock + uu))
+            jit = edge_jitter(off_s) if edge_jitter is not None else None
+            m_u = margin[:, iu]
+            if jit is None:
+                s_tot = np.sqrt(max(var_rest[iu], (swing * 1e-6) ** 2))
+                p_e[:, iu] = ncdf(-m_u / s_tot)
+                if follow:
+                    p_w[:, iu] = ncdf(-(m_u + step * hist[:, 0]) / s_tot)
+                else:
+                    p_w[:, iu] = 0.5 * (ncdf(-(m_u - step) / s_tot) + ncdf(-(m_u + step) / s_tot))
+                continue
+            # the own two edges' exact kernel per neighbour pattern, applied on a
+            # grid of margins and read back per class (the grid on the noise, or
+            # on the jitter itself where the receiver has none)
+            dv = (noise_sigma if noise_sigma > 0.0 else max(float(np.max(jit.sigma)), swing * 1e-3)) / 6.0
+            for sp in (-1.0, 1.0):
+                for sn in (-1.0, 1.0):
+                    sel = (hist[:, 0] == sp) & (nxt == sn)
+                    # the tables' bins run (this symbol, the next, the previous):
+                    # _BINNED_NEIGHBOURS = (-1, 1) are cursor offsets, c(-1) is
+                    # the symbol after this one. Read the other way round the
+                    # classes that err most (a transition next, none before) got
+                    # the weak kernel of the edge behind them, and the model's
+                    # bathtub sat 2-3.5x under the engine's off the lock
+                    combo = (1, int(sn > 0), int(sp > 0))
+                    if (off_s, combo) not in kernels:
+                        ker, lo = jit.kernel(combo, dv)
+                        kernels[(off_s, combo)] = (ker, (lo + np.arange(ker.size)) * dv)
+                    ker, x = kernels[(off_s, combo)]
+                    s_tot = np.sqrt(var_rest[iu] + float(jit.rest[combo]) ** 2)
+                    m_sel = m_u[sel]
+                    mg = np.linspace(m_sel.min() - step, m_sel.max() + step, 385)
+                    pg = (ncdf(-(mg[:, None] + x[None, :]) / s_tot) * ker[None, :]).sum(axis=1)
+                    p_e[sel, iu] = np.interp(m_sel, mg, pg)
+                    if follow:
+                        p_w[sel, iu] = np.interp(m_sel + step * hist[sel, 0], mg, pg)
+                    else:
+                        p_w[sel, iu] = 0.5 * (np.interp(m_sel - step, mg, pg) + np.interp(m_sel + step, mg, pg))
+        if follow:
+            # the class after: its history is this one's and this symbol,
+            # read against the next (bit q: the symbol q + 1 back differs)
+            b = np.arange(n_cls) % n
+            t = (np.arange(n_cls) >= n).astype(np.int64)
+            after = ((b << 1) & (n - 1)) ^ (t * (n - 1))
+            p_w = 0.5 * (p_w[after] + p_w[after + n])
+        return p_e, p_w
+
+    def with_propagation(p_e, p_w, follow=False):
+        """``follow`` False: the chain over the marginal rates at each
+        phase (ser / (1 - p_w + ser)), one factor per phase on every class
+        -- per class, with ``p_w`` whatever the class, it overstates the
+        lock point 1.6x. True: each class's own run of errors, one after
+        the other with the chance its next symbol gives (``error_table``)."""
+        if follow:
+            return p_e / (1.0 - np.minimum(p_w, 0.9)), None
+        pe_m = p_e.mean(axis=0)
+        ep = 1.0 / np.maximum(1.0 - np.minimum(p_w.mean(axis=0), 0.99) + pe_m, 1e-9)
+        return p_e * ep[None, :], ep
+
+    margin = base_margin - swing * (hist[:, :m_d] @ taps)[:, None] if m_d else base_margin
+    p_err, p_ep = error_table(taps, False)
+    # DFE error propagation as the engine applies it
     if n_dfe > 0:
-        pe_m = p_err.mean(axis=0)
-        ep = 1.0 / np.maximum(1.0 - np.minimum(p_ep.mean(axis=0), 0.99) + pe_m, 1e-9)
-        p_err = p_err * ep[None, :]
+        if _PATTERN_PHASE_TRACE is not None:
+            _PATTERN_PHASE_TRACE.update(p_err_raw=p_err.copy(), p_ep=p_ep.copy())
+        p_err, ep = with_propagation(p_err, p_ep)
+        if _PATTERN_PHASE_TRACE is not None:
+            _PATTERN_PHASE_TRACE.update(ep=ep.copy())
+
+    def settle_taps(w_joint):
+        """Where a sign-sign DFE -- and the level it measures its error
+        from -- settle on a joint (class, phase): each tap where the error's
+        sign is as often with its symbol as against it. That is a balance of
+        medians, not the cursor's mean over the phases: on the NRZ 16G
+        preset tap 1 sits 0.94 mV above the lock's cursor with no tone, 1.63
+        and 2.38 mV under 0.1 UI at 150 MHz and 1 GHz (the time engine;
+        here 0.94 / 1.66 / 2.26), the cursor's mean 0.0-0.4. Diagonal
+        Newton steps; (taps [cursor units], converged)."""
+        hm = hist[:, :m_d]
+        s_g = np.sqrt(np.maximum(var_rest, (swing * 1e-6) ** 2))[None, :]
+        wj = np.asarray(w_joint, dtype=np.float64)
+        wj = wj / wj.sum()
+        w_v = swing * np.asarray(taps, dtype=np.float64).copy()
+        lev = swing * float(at(peak + lock))
+        for _ in range(200):
+            z = (base_margin - (hm @ w_v)[:, None] - lev) / s_g
+            sg = erf(z / np.sqrt(2.0)) * wj
+            slope = float(np.sum(wj * np.exp(-0.5 * z * z) / s_g)) * np.sqrt(2.0 / np.pi)
+            g = hm.T @ sg.sum(axis=1)
+            g_l = float(sg.sum()) if level_adapts else 0.0
+            if max(float(np.max(np.abs(g))), abs(g_l)) < 1e-7:
+                return w_v / swing, True
+            if not slope > 0.0:
+                break
+            w_v = w_v + 0.8 * g / slope
+            lev = lev + 0.8 * g_l / slope
+        return w_v / swing, False
+
     # --- the vote at the edge before the sampled symbol, as the kernel casts it ---
     # Edge between symbols i-2 and i-1: a vote where the two *raw* data
     # samples' signs differ (an isolated symbol after a long run of the other
@@ -666,7 +793,9 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
     pc = (mass[0] + mass[1]).astype(np.float64) if pc_tone is None else pc_tone
     marginal_error = float(np.max(np.abs(p_s[sig] / p0[sig] - 1.0))) if sig.any() else 0.0
     if _PATTERN_PHASE_TRACE is not None:
-        _PATTERN_PHASE_TRACE.update(us=us, p0=p0, p_s=p_s, p_err=p_err, pc_raw=pc.copy(), n_steps=n_used)
+        _PATTERN_PHASE_TRACE.update(us=us, p0=p0, p_s=p_s, p_err=p_err, pc_raw=pc.copy(), n_steps=n_used,
+                                    hist=hist, nxt=nxt, margin=margin, var_rest=var_rest, c_post=c_post,
+                                    c0=at(pos), c_pre=at(pos - osr), lock=lock, swing=swing, peak=peak)
     if onto_p0 is None:
         # with the integral path the chain's own marginal is the loop's
         # phase on random data; without it only its class posterior is
@@ -701,7 +830,28 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
         pc = posterior * (p0 * dus)[None, :]
     pc /= np.maximum(pc.sum(axis=1, keepdims=True) * dus, 1e-300)
     shift = (pc * us[None, :]).sum(axis=1) * dus
-    read_joint = w_cls * float(np.sum(pc * p_err)) * dus
+    # --- what the joint is read through: the DFE where it settles on that joint ---
+    # The engine's read (and ``read_indep`` below, its stand-in) holds the
+    # taps at the lock's cursors and passes a wrong decision on through tap
+    # 1 whatever the class. A sign-sign DFE settles off them once the phase
+    # moves, and the errors sit where the next symbol errs after them
+    # every other time: both are the joint read's own -- under a tone; with
+    # none the taps are solved and reported, the read left as it was
+    # (``_JOINT_DFE_WITHOUT_A_TONE``).
+    p_num = p_err
+    taps_set = None
+    if m_d and done and dfe_adapts and _SETTLE_DFE and dfe_taps is None:
+        t_try, ok = settle_taps(pc * dus)
+        if ok:
+            taps_set = t_try
+    own_dfe = tone is not None or _JOINT_DFE_WITHOUT_A_TONE
+    if m_d and done and own_dfe and (_FOLLOW_ERRORS or taps_set is not None):
+        t_num = taps if taps_set is None else taps_set
+        pe_n, pw_n = error_table(t_num, _FOLLOW_ERRORS)
+        p_num, ep_n = with_propagation(pe_n, pw_n, _FOLLOW_ERRORS)
+        if _PATTERN_PHASE_TRACE is not None:
+            _PATTERN_PHASE_TRACE.update(p_num=p_num, p_num_raw=pe_n, ep_num=ep_n, taps_set=taps_set)
+    read_joint = w_cls * float(np.sum(pc * p_num)) * dus
     read_indep = w_cls * float(np.sum(p0[None, :] * p_err)) * dus
     raw = read_joint / read_indep if read_indep > 0.0 else 1.0
     # the chain's marginal alone, no correlation: what a lane reads on a
@@ -723,7 +873,8 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
                           next_same=nxt > 0, read_joint=float(read_joint), read_indep=float(read_indep),
                           phase_grid=us, cond_density=pc.astype(np.float32), marginal_error=marginal_error,
                           density=p_s, factor_raw=float(raw), steps=n_used, converged=bool(done),
-                          factor_marginal=float(raw_marg if done else 1.0))
+                          factor_marginal=float(raw_marg if done else 1.0),
+                          dfe_taps=None if taps_set is None else swing * taps_set)
     if key is not None:
         _PATTERN_PHASE_CACHE[key] = result
         while len(_PATTERN_PHASE_CACHE) > _PATTERN_PHASE_CACHE_SIZE:
