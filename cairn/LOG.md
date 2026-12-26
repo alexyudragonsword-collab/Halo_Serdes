@@ -16,6 +16,8 @@
 - 参考:16 mV 两次取样 3.56e-5 / 2.75e-5 —— 同种子换码元数不是前缀,独立,可合并;错成簇,误差条按种子散布估。示例 24 / 44 / 45 重新接受(44 的 NRZ 28G 同步 0.71–1.06 → 0.73–1.08×,`cairn/多lane建模.md`)。
 - 测试 1504(1503 通过、1 跳过,本地全量 35 分钟);`HALO_NO_JIT=1`(31 过 4 跳)与 Cython 编译三个模块后(29 过 6 跳)的相关测试通过。
   指针:`cairn/DSP发端与PR.md` §47、`cairn/engineering-pitfalls.md`(测量类 3 条、建模约定类 1 条)、`engine/stat_pattern_phase.py`、`cdr/pattern_chain.py`。
+- 本 PR(#155)的 CI(头 `8ddbd05`,28 成功 1 跳过):lint / vendor-drift 0.1、rtl-lockstep 0.9–1.1、import-clean 3.8 / 3.8、pyinstaller 2.6、APK 1.5、编译 APK 7.9(模拟器 5.2)、
+  模拟器 5.5 / 5.5、Chaquopy 库 4.1、examples 15.2 / 17.3、full 20.7、test 19.4–38.7、nuitka 28.9、nuitka-onefile 42.4 分钟(缓存状态未核)。
 - PR #154 的 CI(头 `9882adf`,28 成功 1 跳过,合并前未单独记):lint / vendor-drift 0.1–0.2、rtl-lockstep 0.9–1.1、import-clean 2.7 / 4.3、pyinstaller 3.2、APK 1.7、编译 APK 7.4(模拟器 4.4)、
   模拟器 5.3–5.5、Chaquopy 库 5.5、examples 17.0 / 17.0、full 37.0、test 17.6–37.0、nuitka 27.4、nuitka-onefile 43.7 分钟(缓存状态未核)。
 
