@@ -947,17 +947,36 @@ def bb_loop_fixed_point(loop: LoopParams,
         return noise / voters
 
     def update_tones(sigma_e: float) -> None:
-        """What the loop leaves of each tone, at the gain that tone meets."""
+        """What the loop leaves of each tone, at the gain that tone meets.
+
+        A fixed point ``a = f(a)``, stepped half way to ``f(a)`` until the
+        two agree. For the tone taken exactly every ``f`` is a describing
+        gain over the edge samples (0.15 s on 66k edges), and ``f`` is
+        nearly flat, so half steps took a dozen of them to halve the gap
+        down to the tolerance; from the second on the step is the secant's
+        where that lands within twice the gap (a slope of ``f`` between -1
+        and 1/2), the half step otherwise. Same test, same last half step:
+        the residual moves by less than the tolerance (2026-12-27).
+        """
         for i, (amp, f) in enumerate(tones):
+            exact = i == 0 and edge is not None
+            a_was = gap_was = None
             for _ in range(40):
-                if i == 0 and edge is not None:
+                if exact:
                     sig, _ = with_tones(sigma_e)
                     k_tone = edge.describing_gain(resid[0], sig)
                 else:
                     k_tone = k_pd
                 new_a = amp * float(error_response(np.array([f]), loop, max(k_tone, 0.0))[0])
-                done = abs(new_a - resid[i]) <= 1e-7 + 1e-5 * amp
-                resid[i] = 0.5 * (resid[i] + new_a)
+                gap = new_a - resid[i]
+                done = abs(gap) <= 1e-7 + 1e-5 * amp
+                sec = None
+                if exact and not done and gap_was is not None and gap != gap_was:
+                    sec = -gap * (resid[i] - a_was) / (gap - gap_was)
+                    if abs(sec) > 2.0 * abs(gap):
+                        sec = None
+                a_was, gap_was = resid[i], gap
+                resid[i] = 0.5 * (resid[i] + new_a) if sec is None else resid[i] + sec
                 if done:
                     break
 

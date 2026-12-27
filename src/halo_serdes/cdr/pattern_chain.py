@@ -53,65 +53,101 @@ def chain_step_py(st, out, p_stay, p_late, p_early, n_hist, n_mv, ki, second_ord
     moved = shift != 0 or frac != 0.0
     w1 = f32(frac)
     w0 = f32(1.0) - w1
+    # rows with nothing in them add nothing to ``out`` (x + 0 is x, and a
+    # zero that stays a zero stays +0): passed over. The second pairing
+    # state has mass in half its classes.
+    empty = np.ones((n_all, n_cls), dtype=np.bool_)
+    for j in range(n_all):
+        for c in range(n_cls):
+            for u in range(n_u):
+                if st[j, c, u] != f32(0.0):
+                    empty[j, c] = False
+                    break
+    # where both of a moved table's bins are on the grid: u_a <= u < u_b
+    u_a = min(max(-shift, 0), n_u)
+    u_b = max(min(n_u - 1 - shift, n_u), u_a)
+    q_stay = np.empty(n_u, dtype=np.float32)
+    q_late = np.empty(n_u, dtype=np.float32)
+    q_early = np.empty(n_u, dtype=np.float32)
+    late = np.empty(n_u, dtype=np.float32)
+    early = np.empty(n_u, dtype=np.float32)
     for b in range(2):
-        for i_j in range(n_j):
-            if i_j < n_own:
-                j = b + 2 * i_j
+        for c in range(n_cls):
+            # the two predecessors (h_n_hist either way); where h'_1 is
+            # set the history is complemented, the low bits read backwards
+            r = (c >> 1) & (half - 1)
+            if (c & 1) == 0:
+                c1 = r
             else:
-                j = n_state + 2 * (i_j - n_own) + b
-            if j < 2:
-                k_same, k_diff = b, 1 - b
-            elif j < n_state:
-                k_same, k_diff = b + 2, 3 - b
+                c1 = 2 * half + (half - 1 - r)
+            c2 = c1 + half
+            same = (c & 1) == ((c >> 1) & 1)
+            # this class's rows of the tables where the mass's bins read
+            # them, once for every array carried (they were read again for
+            # each until 2026-12-27; the loops below are plain ones a
+            # compiler can take several elements at a time)
+            if moved:
+                for u in range(n_u):
+                    if u_a <= u < u_b:
+                        continue
+                    i0 = u + shift
+                    i1 = i0 + 1
+                    if i0 < 0:
+                        i0 = 0
+                    elif i0 > n_u - 1:
+                        i0 = n_u - 1
+                    if i1 < 0:
+                        i1 = 0
+                    elif i1 > n_u - 1:
+                        i1 = n_u - 1
+                    q_stay[u] = p_stay[b, c, i0] * w0 + p_stay[b, c, i1] * w1
+                    q_late[u] = p_late[b, c, i0] * w0 + p_late[b, c, i1] * w1
+                    q_early[u] = p_early[b, c, i0] * w0 + p_early[b, c, i1] * w1
+                for u in range(u_a, u_b):
+                    q_stay[u] = p_stay[b, c, u + shift] * w0 + p_stay[b, c, u + shift + 1] * w1
+                for u in range(u_a, u_b):
+                    q_late[u] = p_late[b, c, u + shift] * w0 + p_late[b, c, u + shift + 1] * w1
+                for u in range(u_a, u_b):
+                    q_early[u] = p_early[b, c, u + shift] * w0 + p_early[b, c, u + shift + 1] * w1
             else:
-                # a field: its own pair of pairing states, moved as the mass is
-                k_same, k_diff = j, j + 1 - 2 * b
-            for c in range(n_cls):
-                # the two predecessors (h_n_hist either way); where h'_1 is
-                # set the history is complemented, the low bits read backwards
-                r = (c >> 1) & (half - 1)
-                if (c & 1) == 0:
-                    c1 = r
+                for u in range(n_u):
+                    q_stay[u] = p_stay[b, c, u]
+                    q_late[u] = p_late[b, c, u]
+                    q_early[u] = p_early[b, c, u]
+            for i_j in range(n_j):
+                if i_j < n_own:
+                    j = b + 2 * i_j
                 else:
-                    c1 = 2 * half + (half - 1 - r)
-                c2 = c1 + half
-                same = (c & 1) == ((c >> 1) & 1)
+                    j = n_state + 2 * (i_j - n_own) + b
+                if j < 2:
+                    k_same, k_diff = b, 1 - b
+                elif j < n_state:
+                    k_same, k_diff = b + 2, 3 - b
+                else:
+                    # a field: its own pair of pairing states, moved as the mass is
+                    k_same, k_diff = j, j + 1 - 2 * b
+                with_mean = 2 <= j < n_state
+                if empty[j, c1] and empty[j, c2] and not (with_mean and not (empty[b, c1] and empty[b, c2])):
+                    continue
                 ks = k_same if same else k_diff        # staying
                 kv = k_diff if same else k_same        # a vote
-                # one pass: an element of ``out`` takes the late vote from
-                # u - n_mv before the early one from u + n_mv, as the numpy
-                # step's separate passes add them
                 for u in range(n_u):
                     a = (st[j, c1, u] + st[j, c2, u]) * p5
-                    if moved:
-                        i0 = u + shift
-                        i1 = i0 + 1
-                        if i0 < 0:
-                            i0 = 0
-                        elif i0 > n_u - 1:
-                            i0 = n_u - 1
-                        if i1 < 0:
-                            i1 = 0
-                        elif i1 > n_u - 1:
-                            i1 = n_u - 1
-                        q_stay = p_stay[b, c, i0] * w0 + p_stay[b, c, i1] * w1
-                        q_late = p_late[b, c, i0] * w0 + p_late[b, c, i1] * w1
-                        q_early = p_early[b, c, i0] * w0 + p_early[b, c, i1] * w1
-                    else:
-                        q_stay = p_stay[b, c, u]
-                        q_late = p_late[b, c, u]
-                        q_early = p_early[b, c, u]
-                    out[ks, c, u] += a * q_stay
-                    late = a * q_late
-                    early = a * q_early
-                    if 2 <= j < n_state:
+                    out[ks, c, u] += a * q_stay[u]
+                    late[u] = a * q_late[u]
+                    early[u] = a * q_early[u]
+                if with_mean:
+                    for u in range(n_u):
                         a0 = (st[b, c1, u] + st[b, c2, u]) * p5
-                        late += (a0 * q_late) * ki32
-                        early -= (a0 * q_early) * ki32
-                    if u < n_u - n_mv:
-                        out[kv, c, u + n_mv] += late
-                    if u >= n_mv:
-                        out[kv, c, u - n_mv] += early
+                        late[u] += (a0 * q_late[u]) * ki32
+                        early[u] -= (a0 * q_early[u]) * ki32
+                # an element of ``out`` takes the late vote from u - n_mv
+                # before the early one from u + n_mv, as the numpy step's
+                # separate passes add them
+                for u in range(n_u - n_mv):
+                    out[kv, c, u + n_mv] += late[u]
+                for u in range(n_mv, n_u):
+                    out[kv, c, u - n_mv] += early[u]
     if n_state != 4:
         return
     # the integrator's push, at its mean given the phase

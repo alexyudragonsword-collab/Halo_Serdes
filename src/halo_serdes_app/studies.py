@@ -587,7 +587,7 @@ STUDY_LABELS: dict[str, tuple[str, str]] = {
                   "statistical engine, with the mask and the line past which a "
                   "bang-bang CDR is slew-limited (the read there can be "
                   "optimistic). About 40 statistical runs: one to two minutes on a "
-                  "desktop, about twelve on an NRZ link with a DFE and a bang-bang "
+                  "desktop, about five on an NRZ link with a DFE and a bang-bang "
                   "CDR (each tone is driven through the pattern-phase chain); "
                   "longer on a phone."),
     "fec": ("FEC projection",

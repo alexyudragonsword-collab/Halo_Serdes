@@ -103,6 +103,10 @@ _EDGES_OWN_OFFSET = True
 #: fields take in from the votes cast after a symbol has left the window
 #: (``_pattern_phase_factor``, the votes' source), with a tone or without
 _VOTES_SEE_FAR = True
+#: under a tone the far history's fields are warmed until what they started
+#: without has decayed to this (``_pattern_phase_factor``; 1e-4 moves the
+#: preset's reads by under 1e-5 of themselves)
+_FAR_WARM = 1e-2
 #: the joint read's own DFE without a tone too (off as first merged, PR #154:
 #: with the taps alone the read ran higher still, ``_pattern_phase_factor``)
 _JOINT_DFE_WITHOUT_A_TONE = True
@@ -387,7 +391,7 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
                        None if dfe_taps is None else tuple(float(t) for t in dfe_taps),
                        bool(dfe_adapts), bool(level_adapts),
                        None if held_offset is None else float(held_offset), _SETTLE_DFE, _FOLLOW_ERRORS,
-                       _FOLLOW_REST, _FAR_HISTORY, _FAR_HISTORY_LAGS, _UNDER_A_TONE_TOO, _VOTES_SEE_FAR, _EDGES_OWN_OFFSET,
+                       _FOLLOW_REST, _FAR_HISTORY, _FAR_HISTORY_LAGS, _UNDER_A_TONE_TOO, _VOTES_SEE_FAR, _EDGES_OWN_OFFSET, _FAR_WARM,
                        _JOINT_DFE_WITHOUT_A_TONE)
                       ).encode())
         if edge_jitter is not None:
@@ -919,14 +923,26 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
         cv_e = swing * at_e(x_new[None, :] - osr / 2.0 + ((1 + n_hist + m_v) * osr)[:, None])
         h_o = hist[:, n_hist - 2].astype(np.float32)[:, None]   # the oldest symbol once the window has moved on
         tabs_d, tabs_e = [], []
+
+        def no_dust(t):
+            """A slope table in float32 with what is under 1e-20 of a vote
+            set to nothing: where a vote is certain the slope runs down
+            through float32's subnormals (4 % of a table at 3 mV), and
+            arithmetic on those is several times slower -- the source's
+            kernel call took 4.3 ms with them, 1.1 without (2026-12-27).
+            The largest entries are 0.5; the source moves by 1e-20 of itself."""
+            t = t.astype(np.float32)
+            t[np.abs(t) < 1e-20] = 0.0
+            return t
+
         for b in (0, 1):
             s_old = (t_old * (1 - 2 * b)).astype(np.float32)[:, None]
             dd_stay = 0.5 * s_old * d_a * h_o
             dd_late = -dd_stay * 0.5 * (1.0 + s_old * c_e)
             p_vote_b = 1.0 - probs[b][0]
             de_late = p_vote_b * 0.5 * s_old * d_c * h_o
-            tabs_d.append((dd_stay.astype(np.float32), dd_late.astype(np.float32), (-dd_stay - dd_late).astype(np.float32)))
-            tabs_e.append((np.zeros_like(de_late, dtype=np.float32), de_late.astype(np.float32), (-de_late).astype(np.float32)))
+            tabs_d.append(tuple(no_dust(t) for t in (dd_stay, dd_late, -dd_stay - dd_late)))
+            tabs_e.append((np.zeros_like(de_late, dtype=np.float32), no_dust(de_late), no_dust(-de_late)))
         src_tabs = (tabs_d, tabs_e, cv_d, cv_e)
 
     buf[0][0][...] = (p0 / n_cls).astype(np.float32)[None, :]
@@ -988,11 +1004,23 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
         psi_sc = np.zeros((n_psi, 3))                # per bin: sum of sin, of cos, the reads in it
         psi_w = None
         prev_mix = None
+        # the far history's fields (below) start from nothing and forget at
+        # their slower decay: they are warmed for as long as that takes to
+        # fall to ``_FAR_WARM``, ending where the cycle starts -- from the mass as it
+        # stood that many symbols before, kept from the last window (whole
+        # windows of warming, as until 2026-12-27, were 1600 steps of 8
+        # arrays at 20 MHz where 950 do)
+        far_on = bool(_FAR_HISTORY and _UNDER_A_TONE_TOO and n_hist >= 2 and n_dfe > 0 and far_fit is not None)
+        k_far = int(np.ceil(np.log(_FAR_WARM) / np.log(max(far_fit[0])))) if far_on else 0
+        i_far = (-k_far) % p_sym if far_on else -1
+        far_from = np.zeros_like(cur) if far_on else None
         for _w in range(max(int(tone_windows), 2)):
             acc.fill(0.0)
             if want_psi:
                 acc_psi.fill(0.0)
             for i_n in range(p_sym):
+                if i_n == i_far:
+                    np.copyto(far_from, cur)
                 # the votes were cast on symbol n's samples: the tables at phase - theta_n
                 x_v = -theta[i_n] / dus
                 k_v = int(np.floor(x_v))
@@ -1044,8 +1072,7 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
             if done:
                 break
         n_steps = 0
-        if (_FAR_HISTORY and _UNDER_A_TONE_TOO and done and pc_tone is not None and n_hist >= 2
-                and n_dfe > 0 and far_fit is not None):
+        if far_on and done and pc_tone is not None:
             # --- the far history under the tone ---
             # The same fields as with no tone (below), carried round the
             # cycle with the mass: each step a field takes in what the
@@ -1072,54 +1099,53 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
                     src_f.append(tb)
             g_old = (hist[:, n_hist - 2] * hist[:, n_hist - 1]).astype(np.float32)[:, None]
             big = [np.zeros((n_state + 2 * n_f, n_cls, n_u), dtype=np.float32) for _ in range(2)]
-            big[0][:n_state] = cur
+            big[0][:n_state] = far_from
             f_cur, f_nxt = big
-            warm = int(np.ceil(np.log(1e-2) / np.log(max(rho_f)) / p_sym))
             acc_m = np.zeros((n_cls, n_u), dtype=np.float64)
             acc_x = np.zeros((n_f, n_cls, n_u), dtype=np.float64)
-            for i_w in range(warm + 1):
-                for i_n in range(p_sym):
+            for i_far_step in range(k_far + p_sym):
+                i_n = (i_far + i_far_step) % p_sym
+                for i_f in range(n_f):
+                    for b_f in (0, 1):
+                        fld = f_cur[n_state + 2 * i_f + b_f]
+                        fld *= np.float32(rho_f[i_f])
+                        fld += f_cur[b_f]
+                        fld *= g_old
+                x_v = -theta[i_n] / dus
+                k_v = int(np.floor(x_v))
+                advance(f_cur, f_nxt, k_v, x_v - k_v, n_f)
+                if src_f is not None:
                     for i_f in range(n_f):
-                        for b_f in (0, 1):
-                            fld = f_cur[n_state + 2 * i_f + b_f]
-                            fld *= np.float32(rho_f[i_f])
-                            fld += f_cur[b_f]
-                            fld *= g_old
-                    x_v = -theta[i_n] / dus
-                    k_v = int(np.floor(x_v))
-                    advance(f_cur, f_nxt, k_v, x_v - k_v, n_f)
-                    if src_f is not None:
-                        for i_f in range(n_f):
-                            if kernel is not None:
-                                kernel(np.ascontiguousarray(f_cur[:2]), src_out, src_f[i_f][0], src_f[i_f][1], src_f[i_f][2],
-                                       n_hist, n_mv, 0.0, bool(second_order), float(dus), int(k_v), float(x_v - k_v), 0)
-                            else:
-                                src_out.fill(0.0)
-                                transport(f_cur[:2], src_out, tables_at(k_v, x_v - k_v, src_f[i_f]), False)
-                            f_nxt[n_state + 2 * i_f] += src_out[0]
-                            f_nxt[n_state + 2 * i_f + 1] += src_out[1]
-                    f_cur, f_nxt = f_nxt, f_cur
-                    if i_n not in read_at:
+                        if kernel is not None:
+                            kernel(np.ascontiguousarray(f_cur[:2]), src_out, src_f[i_f][0], src_f[i_f][1], src_f[i_f][2],
+                                   n_hist, n_mv, 0.0, bool(second_order), float(dus), int(k_v), float(x_v - k_v), 0)
+                        else:
+                            src_out.fill(0.0)
+                            transport(f_cur[:2], src_out, tables_at(k_v, x_v - k_v, src_f[i_f]), False)
+                        f_nxt[n_state + 2 * i_f] += src_out[0]
+                        f_nxt[n_state + 2 * i_f + 1] += src_out[1]
+                f_cur, f_nxt = f_nxt, f_cur
+                if i_n not in read_at:
+                    continue
+                tot = float(f_cur[0].sum() + f_cur[1].sum())
+                for o in f_cur:
+                    o /= tot
+                if i_far_step < k_far:
+                    continue
+                x_r = -theta[i_n + 1] / dus
+                k_r = int(np.floor(x_r))
+                w_r = x_r - k_r
+                parts = [f_cur[0] + f_cur[1]] + [f_cur[n_state + 2 * i_f] + f_cur[n_state + 2 * i_f + 1]
+                                                 for i_f in range(n_f)]
+                for k_b, w_b in ((k_r, 1.0 - w_r), (k_r + 1, w_r)):
+                    if w_b <= 0.0 or abs(k_b) >= n_u:
                         continue
-                    tot = float(f_cur[0].sum() + f_cur[1].sum())
-                    for o in f_cur:
-                        o /= tot
-                    if i_w < warm:
-                        continue
-                    x_r = -theta[i_n + 1] / dus
-                    k_r = int(np.floor(x_r))
-                    w_r = x_r - k_r
-                    parts = [f_cur[0] + f_cur[1]] + [f_cur[n_state + 2 * i_f] + f_cur[n_state + 2 * i_f + 1]
-                                                     for i_f in range(n_f)]
-                    for k_b, w_b in ((k_r, 1.0 - w_r), (k_r + 1, w_r)):
-                        if w_b <= 0.0 or abs(k_b) >= n_u:
-                            continue
-                        dst = slice(k_b, None) if k_b >= 0 else slice(None, n_u + k_b)
-                        src = slice(None, n_u - k_b) if k_b >= 0 else slice(-k_b, None)
-                        acc_m[:, dst] += w_b * parts[0][:, src]
-                        for i_f in range(n_f):
-                            acc_x[i_f][:, dst] += w_b * parts[1 + i_f][:, src]
-            n_used += (warm + 1) * p_sym
+                    dst = slice(k_b, None) if k_b >= 0 else slice(None, n_u + k_b)
+                    src = slice(None, n_u - k_b) if k_b >= 0 else slice(-k_b, None)
+                    acc_m[:, dst] += w_b * parts[0][:, src]
+                    for i_f in range(n_f):
+                        acc_x[i_f][:, dst] += w_b * parts[1 + i_f][:, src]
+            n_used += k_far + p_sym
             x_sum = np.sum(amp_f[:, None, :] * acc_x, axis=0)
             far_mean_tone = hist[:, n_hist - 1][:, None] * x_sum / np.maximum(acc_m, 1e-300)
             far_mean_tone[acc_m <= 0.0] = 0.0

@@ -199,7 +199,9 @@ def test_a_tone_is_driven_through_the_pattern_phase_chain():
             finally:
                 S._TONE_CHAIN = True
         pp = new.extras["pattern_phase"]
-        assert pp.converged and pp.steps % 107 == 0        # whole periods of the tone
+        # whole periods of the tone, and the 152 symbols the far history's
+        # fields are warmed for on this channel (whole periods until 2026-12-27)
+        assert pp.converged and (pp.steps - 152) % 107 == 0
         assert pp.factor > 1.5 > old.extras["pattern_phase"].factor
         assert 0.7 < new.ber / td < 1.15                   # 0.95 / 0.82
         assert old.ber / td < lo_old                       # 0.38 / 0.17
@@ -218,8 +220,44 @@ def test_a_followed_tone_and_a_slow_one_keep_their_reads():
         slow = run_statistical(_with(cfg, sj_ui=0.2, sj_freq=5e6))
         mid = run_statistical(_with(cfg, sj_ui=0.2, sj_freq=20e6))
     assert slow.extras["pattern_phase"].steps < 400        # the undriven chain
-    assert mid.extras["pattern_phase"].steps % 800 == 0 and mid.extras["pattern_phase"].converged
+    assert (mid.extras["pattern_phase"].steps - 152) % 800 == 0 and mid.extras["pattern_phase"].converged
     assert mid.ber / 4.477e-5 == pytest.approx(1.03, abs=0.12)
+
+
+def test_what_a_tone_run_costs_is_held(monkeypatch):
+    """ROADMAP P2 #45 (g), 2026-12-27. Bringing the far history and the
+    votes' source under the tone made a tone run at low noise 1.5-2.4x
+    slower: the GUI's deep-BER JTOL study went from 348 to 546 s on this
+    preset (a quiet 4-core machine), and its documents had gone on saying one
+    to two minutes. Back to 310 s with the reads where they were (2e-6 of
+    themselves). Counted here, since
+    a clock is no test: the tone's residual is solved in a dozen describing
+    gains over the edge samples (28 on half steps alone, 0.15 s each), and
+    the far history's fields are warmed for their own memory (152 symbols
+    here), not for whole windows of the tone -- warming them twice as long
+    leaves the read where it is."""
+    from halo_serdes.cdr import linear
+    from halo_serdes.engine import stat_pattern_phase as spp
+
+    calls = []
+    orig = linear.BbEdgeStats.describing_gain
+
+    def counted(self, *a, **k):
+        calls.append(1)
+        return orig(self, *a, **k)
+
+    monkeypatch.setattr(linear.BbEdgeStats, "describing_gain", counted)
+    cfg = _with(_nrz16(0.016), sj_ui=0.09, sj_freq=150e6)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        run = run_statistical(cfg)
+        n_gain = len(calls)
+        monkeypatch.setattr(spp, "_FAR_WARM", 1e-4)
+        deeper = run_statistical(cfg)
+    assert 0 < n_gain <= 16, n_gain
+    steps, more = run.extras["pattern_phase"].steps, deeper.extras["pattern_phase"].steps
+    assert (steps - 152) % 107 == 0 and 100 < more - steps < 200, (steps, more)
+    assert deeper.ber == pytest.approx(run.ber, rel=1e-5) and deeper.ber != run.ber
 
 
 def test_a_swing_off_the_chains_grid_carries_no_factor():
