@@ -15,6 +15,8 @@
 - **量过没做**:描述函数只算活跃边沿(边沿样本 100 % 活跃)、每行只走非零段(更慢)、`_side` 带掩码 ufunc(两头不讨好)、并行内核 / 热启动 / jit 增益(各有不变量上的代价)。
 - 测试 1507(1506 通过、1 跳过,本地全量三片 7–11 分钟);新测试数增益调用与链的步数,不掐表。JIT 与 `HALO_NO_JIT=1` 逐位相同(3 个点);Cython 编译四个模块(加 `cdr/linear`)后的相关测试 38 过 4 跳(Android 替身)。
   指针:`cairn/DSP发端与PR.md` §49、`cairn/engineering-pitfalls.md`(测量类 2 条:次正规数、耗时要安静地量)、`cdr/pattern_chain.py`、`cdr/linear.py`、`tests/test_stat_sj_dcd.py`。
+- 本 PR(#157)的 CI(头 `5629d8a`,28 成功 1 跳过):lint / vendor-drift 0.1、rtl-lockstep 0.8–1.4、import-clean 5.2 / 5.2、pyinstaller 3.1、APK 1.6、编译 APK 11.4(模拟器 5.8)、
+  模拟器 4.3 / 4.4、Chaquopy 库 5.9、examples 19.6 / 21.7、full 32.5、test 20.7–38.5、nuitka 22.8、nuitka-onefile 44.8 分钟(两条 Nuitka 都恢复到缓存,3724 个 C 文件 3717 个命中 —— 看过 job 日志)。
 
 ## 2026-12-27 · P2 #45:有音时缺的两项建了,台阶去掉;文档漂移审计(feat/p45-tone-step-doc-audit)
 
