@@ -30,6 +30,8 @@
 - 示例 24 / 45 重新接受(末位,其余 45 个逐字不变)。测试 1506(1505 通过、1 跳过,本地全量三片 19–24 分钟,加了除零回归之后重跑的);47 个示例过带标记的副本(smoke)没有一个走到除零那个分支;
   JIT 与 `HALO_NO_JIT=1` 逐位相同(3 个点);Cython 编译三个模块后的相关测试通过(Android 替身)。
   指针:`cairn/DSP发端与PR.md` §48、`cairn/多lane建模.md` 十三更正、`cairn/engineering-pitfalls.md`(测量类 3 条)、`engine/stat_pattern_phase.py`、`tests/test_pattern_phase.py`。
+- 本 PR(#156)的 CI(头 `77bf05e`,28 成功 1 跳过):lint / vendor-drift 0.1、rtl-lockstep 0.9–1.2、import-clean 3.8 / 5.7、pyinstaller 3.4、APK 1.8、编译 APK 11.6(模拟器 5.9)、
+  模拟器 4.3 / 5.7、Chaquopy 库 6.2、examples 15.8 / 23.0、full 24.1、test 23.5–40.1、nuitka 29.7、nuitka-onefile 36.7 分钟(两条 Nuitka 都恢复到缓存,3724 个 C 文件 3719 个命中 —— 看过 job 日志)。
 
 ## 2026-12-26 · P2 #45:无音深处读高拆成五份,无音的联合读数也用自己的 DFE;台阶没去掉(feat/p45-no-tone-deep)
 
