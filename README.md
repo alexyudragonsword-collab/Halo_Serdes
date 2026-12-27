@@ -73,9 +73,9 @@ halo-serdes-gui                                     # 或 python -m halo_serdes_
 | 界面 | `halo_serdes_gui/` | Plotly Dash 工作台(链路分段配置 + 四工作区 20 视图)+ Windows 桌面打包 |
 | 硬件 | `rtl/` | FFE+DFE+slicer、带 CDR 的数字后端、sliding / Viterbi / 降状态(DFSE)MLSD 的 SystemVerilog 独立实现,与 Python 黄金模型 bit-exact lockstep |
 
-**规模**(2026-11-02):核心库 ~20.2k 行 / 应用层与 GUI ~6.2k 行 / 测试 ~18.5k 行 / 示例 ~7.1k 行;
-**1504 项测试**(1503 通过、1 项跳过,本地全量 2026-12-26,feat/p45-no-tone-deep,装了 iverilog、旁边有 pll_simulator 检出;没有它时 vendor 检查的 2 项跳过,是 1501 / 3;闭式解、黄金数据、数值等价、双引擎交叉校验、RTL lockstep)、
-**47 个编号示例**(`examples/00`–`46`)。(2026-10-03 时为 9.8k / 4.2k / 7.3k / 4.4k 行、1015 项测试。)
+**规模**(2026-12-27):核心库 ~21.8k 行 / 应用层与 GUI ~6.4k 行 / 测试 ~19.7k 行 / 示例 ~7.1k 行;
+**1506 项测试**(1505 通过、1 项跳过,本地全量 2026-12-27,feat/p45-tone-step-doc-audit,装了 iverilog、旁边有 pll_simulator 检出;没有它时 vendor 检查的 2 项跳过,是 1503 / 3;闭式解、黄金数据、数值等价、双引擎交叉校验、RTL lockstep)、
+**47 个编号示例**(`examples/00`–`46`)。(2026-11-02 时为 20.2k / 6.2k / 18.5k / 7.1k 行;2026-10-03 时为 9.8k / 4.2k / 7.3k / 4.4k 行、1015 项测试。)
 
 ## 路线图
 

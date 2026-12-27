@@ -128,6 +128,12 @@ Non-LTI approximations (each cross-checked against the time engine):
   #38 / #44, the read before the factor rose and the factor fell -- 1.21 /
   1.06 / 0.97x at 12 / 15 / 18 mV, 0.93-1.26x at 10-6 mV -- the read with
   it 0.91-1.05x the kernel's.)
+  (2026-12-27: with the joint read through the receiver's own DFE, the
+  symbol after an error, the far history and the votes' source into it,
+  ROADMAP P2 #45, the factor is 1.11 / 1.00 / 0.93x at 12 / 15 / 18 mV and
+  1.15 / 1.08 / 0.95x at 10 / 8 / 6 mV, the read with it 0.95-1.02x the
+  time engine's at 12-18 mV and 1.21x at 8 mV; under a single SJ tone the
+  chain is driven over the tone's period, ``_pattern_phase_factor``.)
   This engine models random data: on PRBS31 the free-running kernel errs
   1.03-10x more over the same range (PRBS23 more still, PRBS13 less), the
   pattern's recurrence landing on the loop's memory;
@@ -376,6 +382,7 @@ from .stat_pattern_phase import (  # noqa: F401
     _PATTERN_HISTORY, _PATTERN_PHASE_CACHE, _PATTERN_PHASE_CACHE_SIZE, _pattern_phase_factor,
     _tone_period, _FAR_HISTORY, _FAR_HISTORY_LAGS, _FOLLOW_ERRORS, _FOLLOW_REST,
     _HELD_TAPS_AS_THE_ENGINE, _SETTLE_DFE, _UNDER_A_TONE_TOO, _JOINT_DFE_WITHOUT_A_TONE,
+    _EDGES_OWN_OFFSET, _VOTES_SEE_FAR,
     _PATTERN_PHASE_TRACE, PatternPhase,
 )
 
@@ -821,7 +828,11 @@ def _stat_setup(cfg: LinkConfig, channel: ChannelModel | None = None,
     # raw pulse the kernel's detector reads, over the span the smear reaches.
     bb_u = bb_curve = bb_density = None
     pattern_phase = None
-    if loop_sol is not None and cfg.rx.arch == "mixed_signal" and held:
+    # (no density where the loop has none: a tone it cannot follow at all
+    # leaves the model with no hunting -- k_pd <= 0, smear 0 -- and the read
+    # is the tone's arcsine alone; a zero span here divided by zero, the GUI's
+    # deep JTOL on the PAM4 32G preset at its 4 UI ceiling, found 2026-12-27)
+    if loop_sol is not None and cfg.rx.arch == "mixed_signal" and held and max(smears) > 0.0:
         span = float(min(8.0 * max(smears) * osr, osr / 2.0))
         bb_u = np.linspace(-span, span, 1601)
         bb_curve = _bb_mean_curve(pulse_pre, osr, cfg.rx.noise_rms, swing, levels_norm, bb_u,

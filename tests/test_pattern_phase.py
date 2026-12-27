@@ -59,7 +59,8 @@ def test_the_factor_is_what_the_kernel_measured_and_fades_with_noise():
     too (ROADMAP P2 #45): the factor 1.09 / 0.99 / 0.93, the engine 0.94 /
     0.97 / 1.02x the time engine re-run at length (32 / 8 / 4 seeds of 1.6M,
     256 / 515 / 2054 errors after the first 400k; 1.05 / 1.04 / 1.06x as it
-    was)."""
+    was). 2026-12-27, the votes' source into the far history: the factor
+    1.11 / 1.00 / 0.93, the engine 0.95 / 0.97 / 1.02x."""
     f = []
     for noise, rj in ((0.012, 0.03), (0.015, 0.04), (0.018, 0.06)):
         cfg = _preset(noise, rj)
@@ -90,7 +91,8 @@ def test_deep_the_factor_follows_the_long_run_classes_tails():
     time engine was measured to do besides (the next symbol's rest after an
     error, the far history's mean, the held taps where the engine has them:
     ``test_the_far_history_leans_where_the_loop_is_late``): the factor
-    1.05, the engine 1.17x."""
+    1.05, the engine 1.17x. 2026-12-27, the votes' source into the far
+    history: the factor 1.08, the engine 1.21x."""
     cfg = _preset(0.008, 0.019)
     cm = ChannelModel.from_config(cfg)
     res = st.run_statistical(cfg, channel=cm)
@@ -244,18 +246,25 @@ def test_the_fused_step_is_the_numpy_step_bit_for_bit(monkeypatch):
         assert np.array_equal(got.density, ref.density)
         assert got.factor_raw == ref.factor_raw
     # ... and with the far history's two fields carried round the cycle
-    # (``n_field``): they are run once the cycle has closed, so more steps
+    # (``n_field``) and the votes' source into them (the step alone, on the
+    # mass through other tables): they are run once the cycle has closed, so
+    # more steps than with the three left out under a tone
     runs = [(dict(k, n_hist=2, tone=tone, tone_windows=20), pc.chain_step_py)]
     if pc.chain_step is not None:
         runs.append((dict(k, n_hist=6, tone=tone, tone_windows=12), pc.chain_step))
     for kw, kern in runs:
         st._PATTERN_PHASE_CACHE.clear()
-        bare = orig(*a, **kw, kernel=kern)
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(spp, "_UNDER_A_TONE_TOO", True)
-            ref = orig(*a, **kw, kernel="numpy")
+            mp.setattr(spp, "_UNDER_A_TONE_TOO", False)
+            bare = orig(*a, **kw, kernel=kern)
+        st._PATTERN_PHASE_CACHE.clear()
+        ref = orig(*a, **kw, kernel="numpy")
+        st._PATTERN_PHASE_CACHE.clear()
+        got = orig(*a, **kw, kernel=kern)
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(spp, "_VOTES_SEE_FAR", False)
             st._PATTERN_PHASE_CACHE.clear()
-            got = orig(*a, **kw, kernel=kern)
+            assert orig(*a, **kw, kernel=kern).read_joint != got.read_joint
         assert bare.converged and got.steps == ref.steps > bare.steps
         assert got.read_joint == ref.read_joint != bare.read_joint
         assert np.array_equal(got.density, ref.density)
@@ -407,7 +416,10 @@ def test_the_presets_read_under_a_tone_is_the_kernels(monkeypatch):
     in the kernel; 1.9 here, the two-state chain 1.25) and two more symbols
     of history under a tone at this noise: 0.77x. What is left is the run of
     12 symbols and more before the errors, which the classes do not hold.
-    The kernel's taps there: 37.48 / 17.80 / 12.05 / 8.29 mV."""
+    The kernel's taps there: 37.48 / 17.80 / 12.05 / 8.29 mV.
+    2026-12-27: with what the no-tone read has brought under the tone and
+    every edge at its own offset 0.76x -- 0.86x against 40 seeds (1.289e-5,
+    294 errors)."""
     cfg = cb.load_preset("NRZ 16G mixed-signal")
     cfg = dataclasses.replace(cfg, tx=dataclasses.replace(cfg.tx, clock=dataclasses.replace(
         cfg.tx.clock, sj_ui=0.1, sj_freq=150e6)))
@@ -420,6 +432,8 @@ def test_the_presets_read_under_a_tone_is_the_kernels(monkeypatch):
     assert np.max(np.abs(pp.dfe_taps * 1e3 - [37.48, 17.80, 12.05, 8.29])) < 0.25, pp.dfe_taps
     monkeypatch.setattr(spp, "_SETTLE_DFE", False)
     monkeypatch.setattr(spp, "_FOLLOW_ERRORS", False)
+    monkeypatch.setattr(spp, "_UNDER_A_TONE_TOO", False)
+    monkeypatch.setattr(spp, "_EDGES_OWN_OFFSET", False)
     monkeypatch.setattr(st, "_TONE_CHAIN_HISTORY_DEEP", 8)
     old = st.run_statistical(cfg, channel=cm)
     assert old.extras["pattern_phase"].history.shape[1] == 8
@@ -439,7 +453,11 @@ def test_the_far_history_leans_where_the_loop_is_late():
     at 4-5 ... 8-9 samples late, +0.84 over them. The chain's own fields,
     40 symbols on: +0.70 / +0.83 / +0.93 / +0.99 / +0.98, +0.95. Over all
     the mass it is nothing (the symbols are independent), and with it the
-    read falls 14 %."""
+    read falls 14 %.
+    2026-12-27, the votes' source: the fields also take in the votes cast
+    after a symbol has left the window (its cursor at the vote's samples
+    times the tables' slopes) -- +0.68 / +0.80 / +0.89 / +0.92 / +0.89,
+    +0.83 over them, and the read 3.5 % up."""
     cfg = _preset(0.008, 0.019)
     cm = ChannelModel.from_config(cfg)
     ber, tr = {}, {}
@@ -460,6 +478,16 @@ def test_the_far_history_leans_where_the_loop_is_late():
                for m in ((us >= lo) & (us < lo + 1.0) for lo in (4, 5, 6, 7, 8))]
     assert np.max(np.abs(np.array(by_band) - [0.65, 0.91, 0.81, 0.99, 1.00])) < 0.2, by_band
     assert 0.8 < ber[True] / ber[False] < 0.92, ber
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(spp, "_VOTES_SEE_FAR", False)
+        tr_0 = {}
+        mp.setattr(spp, "_PATTERN_PHASE_TRACE", tr_0)
+        ber_0 = st.run_statistical(cfg, channel=cm).ber
+    late = us >= 5.0
+    lean, lean_0 = (float(np.sum(w[:, late] * np.asarray(f, dtype=float)[:, late]) / np.sum(w[:, late])) * 1e3
+                    for f in (far_mean, tr_0["far_mean"]))
+    assert 0.04 < lean_0 - lean < 0.2 and 0.7 < lean < 0.95, (lean, lean_0)
+    assert 1.01 < ber[True] / ber_0 < 1.07, (ber, ber_0)
     # the two-decay fit of the cursors beyond the window, which the tone-driven
     # chain carries its fields with: within 3 % of the largest of them
     (r_1, r_2), amps = tr[True]["far_fit"]
@@ -470,24 +498,79 @@ def test_the_far_history_leans_where_the_loop_is_late():
     assert np.max(np.abs(fit - c_far)[:, i_lock]) < 0.03 * np.max(np.abs(c_far[:, i_lock]))
 
 
-def test_the_step_where_a_tone_comes_on_is_the_tones_read(monkeypatch):
-    """ROADMAP P2 #45. A tone of 0.002 UI moves nothing, yet the preset
-    reads 4.7e-8 under it and 2.7e-8 with none: the tone-driven read is
-    without the three things the no-tone read has (the next symbol's rest
-    after an error, the far history, the held taps' place). Given them too
-    (``_UNDER_A_TONE_TOO``, the far history as two decaying fields carried
-    round the cycle) it is the no-tone read within 2 % at 3-20 mV -- and
-    over 15 long references at 0.05-0.125 UI 0.79x the time engine, where
-    it is 0.96x without: something that grows with the tone is not in the
-    model and the three, left out, stand in for it. So the step stays, and
-    is recorded here: x1.75 at 3 mV (x1.56 / 1.43 / 1.22 / 1.12 at 8 / 12 /
-    16 / 20 mV)."""
+def test_a_tone_going_to_nothing_reads_as_no_tone(monkeypatch):
+    """ROADMAP P2 #45. A tone of 0.002 UI moves nothing, and the preset
+    reads 2.95e-8 under it, 2.84e-8 with none (x1.04; x1.02-1.04 at 8-20
+    mV): the tone-driven read has what the no-tone read has (the next
+    symbol's rest after an error; the far history, as two decaying fields
+    carried round the cycle with the votes' source into them; the held
+    taps' place), and what it has beyond that -- every edge at its own
+    offset -- is nothing at no tone. As first merged the three were left
+    out under a tone (``_UNDER_A_TONE_TOO``) and the read stepped up where
+    one came on: x1.75 at 3 mV, x1.56 / 1.43 / 1.22 / 1.12 at 8 / 12 / 16 /
+    20 mV."""
     base = cb.load_preset("NRZ 16G mixed-signal")
     cm = ChannelModel.from_config(base)
     toned = dataclasses.replace(base, tx=dataclasses.replace(base.tx, clock=dataclasses.replace(
         base.tx.clock, sj_ui=0.002, sj_freq=150e6)))
     none = st.run_statistical(base, channel=cm).ber
     shipped = st.run_statistical(toned, channel=cm).ber
-    assert 1.5 < shipped / none < 2.0, (shipped, none)
-    monkeypatch.setattr(spp, "_UNDER_A_TONE_TOO", True)
-    assert st.run_statistical(toned, channel=cm).ber == pytest.approx(none, rel=0.03)
+    assert shipped == pytest.approx(none, rel=0.06), (shipped, none)
+    monkeypatch.setattr(spp, "_EDGES_OWN_OFFSET", False)
+    assert st.run_statistical(toned, channel=cm).ber == pytest.approx(shipped, rel=0.005)
+    monkeypatch.setattr(spp, "_UNDER_A_TONE_TOO", False)
+    first = st.run_statistical(toned, channel=cm).ber
+    assert 1.45 < first / none < 2.0, (first, none)
+
+
+def test_under_a_tone_every_edge_sits_at_its_own_offset():
+    """ROADMAP P2 #45. The chain moves a symbol and its neighbours by the
+    offset of the edge that starts it; the edge that ends it is a symbol
+    further round the tone. Below the loop's bandwidth the loop is late
+    where the data is moving early, so the edge ahead -- the one a late
+    sample is close to -- is earlier still: 0.1 UI at 150 MHz, the time
+    engine's samples rebuilt with every edge at its own offset, weighted by
+    the errors: -0.72 / -0.73 / -0.59 / -0.57 mV at 7-8 ... 10-11 samples
+    late (40 seeds of 1M at 3 mV); here -0.72 / -0.69 / -0.63 / -0.55.
+    Above it the loop does not follow and the sign turns, with a spread
+    several times the mean: 1 GHz +1.08 / +1.06 mV at 5-6 / 6-7 samples
+    measured, +1.17 / +0.98 here, spread 4-5 mV. Read here at 12 mV (a
+    shorter window, a faster run): the same at 150 MHz, +0.74 at 1 GHz, the
+    errors there being other classes'."""
+    base = cb.load_preset("NRZ 16G mixed-signal")
+    base = dataclasses.replace(base, rx=dataclasses.replace(base.rx, noise_rms=0.012))
+    cm = ChannelModel.from_config(base)
+
+    def run(freq, edges=True):
+        cfg = dataclasses.replace(base, tx=dataclasses.replace(base.tx, clock=dataclasses.replace(
+            base.tx.clock, sj_ui=0.1, sj_freq=freq)))
+        tr = {}
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(spp, "_EDGES_OWN_OFFSET", edges)
+            if edges:
+                mp.setattr(spp, "_PATTERN_PHASE_TRACE", tr)
+            return st.run_statistical(cfg, channel=cm).ber, tr
+
+    def by_band(tr, bands):
+        us = np.asarray(tr["us"])
+        w = np.asarray(tr["pc_raw"], dtype=float) * np.asarray(tr["p_num_raw"], dtype=float)
+        out = []
+        for lo in bands:
+            m = (us >= lo) & (us < lo + 1.0)
+            out.append([float(np.sum(w[:, m] * np.asarray(tr[k])[:, m]) / np.sum(w[:, m])) * 1e3
+                        for k in ("edge_shift", "edge_sd")])
+        return np.array(out)
+
+    ber, tr = run(150e6)
+    low = by_band(tr, (7, 8, 9, 10))
+    assert np.max(np.abs(low[:, 0] - [-0.72, -0.73, -0.59, -0.57])) < 0.15, low
+    assert np.all((low[:, 1] > 0.4) & (low[:, 1] < 0.9)), low
+    # over all the mass it is small (-0.03 mV): it is where the loop is late
+    mass = np.asarray(tr["pc_raw"], dtype=float)
+    assert abs(float(np.sum(mass * tr["edge_shift"]) / mass.sum())) < 1e-4
+    without, _ = run(150e6, edges=False)
+    assert 1.03 < ber / without < 1.3, (ber, without)
+    _, tr = run(1e9)
+    high = by_band(tr, (5, 6))
+    assert np.all((high[:, 0] > 0.4) & (high[:, 0] < 1.4)), high
+    assert np.all((high[:, 1] > 3.0) & (high[:, 1] < 6.5)), high

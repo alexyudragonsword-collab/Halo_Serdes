@@ -15,7 +15,7 @@ TAB_ID = "jtolstat"
 #: Shown with a Run button instead of computing on tab switch (app.py).
 STUDY = ("Tolerated sinusoidal jitter at BER 1e-6 and 1e-12 from the statistical "
          "engine, with the CDR's slew limit. About 40 statistical runs: one to "
-         "two minutes.")
+         "two minutes, about twelve on an NRZ link with a DFE and a bang-bang CDR.")
 
 
 def render(rec: RunRecord):
