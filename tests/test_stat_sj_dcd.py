@@ -208,9 +208,10 @@ def test_a_tone_is_driven_through_the_pattern_phase_chain():
 def test_a_followed_tone_and_a_slow_one_keep_their_reads():
     """Below the chain's longest period (1024 symbols: 15.6 MHz at 16 GBd) a
     tone is followed and read as before; at 20-60 MHz the driven read sits
-    within 25 % of the kernel's (1.11-1.17x at 16 mV; 8 seeds of 1M, the
-    seeds without a slip, after the first quarter: 0.2 UI at 20 MHz 4.477e-5,
-    267 errors)."""
+    within 25 % of the kernel's (1.03-1.04x at 16 mV, 1.11-1.17x before the
+    read with no tone's terms were brought under the tone, 2026-12-27; 8
+    seeds of 1M, the seeds without a slip, after the first quarter: 0.2 UI
+    at 20 MHz 4.477e-5, 267 errors)."""
     cfg = _nrz16(0.016)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -218,7 +219,7 @@ def test_a_followed_tone_and_a_slow_one_keep_their_reads():
         mid = run_statistical(_with(cfg, sj_ui=0.2, sj_freq=20e6))
     assert slow.extras["pattern_phase"].steps < 400        # the undriven chain
     assert mid.extras["pattern_phase"].steps % 800 == 0 and mid.extras["pattern_phase"].converged
-    assert mid.ber / 4.477e-5 == pytest.approx(1.17, abs=0.12)
+    assert mid.ber / 4.477e-5 == pytest.approx(1.03, abs=0.12)
 
 
 def test_a_swing_off_the_chains_grid_carries_no_factor():
@@ -245,3 +246,20 @@ def test_the_slew_line_is_where_the_warning_starts():
         assert stat_loop.tone_slew_fraction(lp, 1.0, ((a, f),)) == pytest.approx(
             stat_loop.TONE_SLIP_FRACTION, rel=1e-9)
     assert lim[0] > lim[1] > lim[2]                    # the loop follows slow tones whole
+
+
+def test_a_tone_the_loop_cannot_follow_at_all_still_reads():
+    """4 UI of SJ on the PAM4 32G preset: the bang-bang model is left with no
+    gain and no hunting, the smear is zero, and the density's grid had zero
+    span -- a division by zero, on the first run of the GUI's deep-BER JTOL
+    (its search starts at its 4 UI ceiling), found 2026-12-27. The read is
+    the tone's arcsine alone: a closed eye, with the warning."""
+    cfg = _with(load_preset("PAM4 32G mixed-signal"), sj_ui=4.0, sj_freq=1e6)
+    with pytest.warns(UserWarning, match="bang-bang detector sees"):
+        res = run_statistical(cfg)
+    assert 0.05 < res.ber < 0.5, res.ber
+    from halo_serdes.analysis import jitter_tolerance_levels
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        tol = jitter_tolerance_levels(cfg, [4e8], (1e-6,), amp_lo=0.01, amp_hi=4.0, rtol=0.3)
+    assert 0.0 <= tol[0].tol_ui[0] < 4.0, tol[0].tol_ui
