@@ -14,6 +14,9 @@ from . import common
 TITLE = "Sweeps / Reach"
 TAB_ID = "sweeps"
 #: Shown with a Run button instead of computing on tab switch (app.py).
+#: the shared study that must be able to run on the configuration (the study
+#: tab's gate asks ``halo_serdes_app.studies.unsupported``)
+NEEDS = "reach"
 STUDY = ("Pre- and post-FEC BER over a sweep of channel lengths, through "
          "StatEye. Analytic channels only; about 20 s on the 28G preset.")
 

@@ -41,8 +41,8 @@ def render(rec: RunRecord):
             cards = [theme.metric_card("This run pre-FEC", common.sci(pre), "info"),
                      theme.metric_card("→ post-KP4", common.sci(post),
                                        "good" if post < 1e-15 else "warn")]
-            fig.add_vline(x=pre, line=dict(color=theme.MUTED, dash="dash", width=1),
-                          annotation_text="this run")
+            figures.guide_line(fig, x=pre, text="this run", log=True,
+                               line=dict(color=theme.MUTED, dash="dash", width=1))
     return html.Div([
         common.cards_row(cards),
         common.graph(fig),

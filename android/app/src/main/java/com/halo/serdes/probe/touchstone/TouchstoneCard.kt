@@ -122,17 +122,25 @@ fun TouchstoneCard(
                      style = MaterialTheme.typography.bodyMedium)
                 KV("file spans to", "%.1f GHz".format(i.fileFMaxGhz))
                 KV("Nyquist of this config", "%.1f GHz".format(i.nyquistGhz))
-                KV("insertion loss at Nyquist", "%.2f dB".format(i.ilDbAtNyquist))
+                // Past the file's band there is no loss to quote: the API
+                // sends null there, which reads back as NaN (and was printed
+                // as "NaN dB" until 2026-12-30).
+                KV("insertion loss at Nyquist",
+                   if (i.ilDbAtNyquist.isNaN()) "beyond the file"
+                   else "%.2f dB".format(i.ilDbAtNyquist))
                 KV("frequency points", "${i.nFreq}")
 
                 if (i.extrapolated) {
-                    // The whole reason this is a confirmation step. The loss
-                    // above is still a number, and it did not come from the
-                    // file.
+                    // The whole reason this is a confirmation step: a run
+                    // on this file still draws an eye and prints a BER, of a
+                    // link with nothing above the file's band. (The text said
+                    // the loss was "extrapolated, not measured" until
+                    // 2026-12-30; the model passes nothing there.)
                     Text(
                         "This file stops below the Nyquist of the current " +
-                            "config. The loss above is extrapolated, not " +
-                            "measured — lower the symbol rate or use a file " +
+                            "config. Above the file's band the channel model " +
+                            "passes nothing, so a run would see no signal " +
+                            "there — lower the symbol rate or use a file " +
                             "that reaches %.1f GHz.".format(i.nyquistGhz),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,

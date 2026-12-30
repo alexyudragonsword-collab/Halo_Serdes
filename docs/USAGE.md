@@ -2,7 +2,7 @@
 
 按**任务**组织,而不是按模块。每段都是可直接粘贴运行的最小代码。
 模块级细节看各模块 docstring;能力全景看 [`../README.md`](../README.md);
-交互式操作看 [`GUI.md`](GUI.md)。
+交互式操作看 [`GUI.md`](GUI.md);第一次用,先走一遍 [`TUTORIAL.md`](TUTORIAL.md)(从 Touchstone 到 KP4 裕量)。
 
 > 所有片段假设已安装:`pip install -e ".[gui,fec,jit,test]"`
 
@@ -172,12 +172,24 @@ res.extras         # 诊断字典,见下
 ```yaml
 channel:
   kind: touchstone
-  file: data/channels/whisper42p8in_thru.s4p
+  file: data/channels/TEC_Whisper42p8in_Meg6_THRU_C8C9.s4p   # 随仓库带的三份之一
   lane: 0            # 8/12/16… 端口文件里选 lane
   renumber: true     # 自动检测 1<->3 端口错序
   zs_diff: 100.0     # 差分端接
   zl_diff: 100.0
 ```
+
+(2026-12-30 更正:上面的文件名此前写的是 `whisper42p8in_thru.s4p`,仓库里没有这个文件。)
+
+两件事在跑之前要知道(2026-12-30):
+
+- **文件频带要盖住 Nyquist。** `interp_s2p` 对文件测量频带以外的传输取零(反射按端点外推、封顶 1):
+  用只测到 15 GHz 的文件跑 106 GBd(Nyquist 53 GHz),照样出眼图和 BER,但带外信号全被抹掉,
+  `ch.loss_at(cfg.f_nyquist)` 是 `-inf`。GUI / 手机在字段下和运行警告里写明这件事
+  (`halo_serdes_app.config_bridge.channel_status(cfg, read=True)` 给出同一句话);脚本里自己核一下
+  文件的最高频点。
+- **相对路径从当前目录找。** 文件不在时报
+  `channel.file not found: '…' (looked in '…'; give an absolute path, or one relative to where the program was started)`。
 
 **解析 RLGC**(参数化扫描用,没有文件依赖):
 

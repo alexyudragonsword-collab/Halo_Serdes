@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dash_bootstrap_components as dbc
+import numpy as np
 from dash import html
 
 from .. import figures, theme
@@ -26,9 +27,14 @@ def render(rec: RunRecord):
         return dbc.Alert(f"channel unavailable: {exc}", color="warning",
                          className="border")
 
-    cards = [theme.metric_card("Loss @ Nyquist",
-                               f"{cm.loss_at(cfg.f_nyquist):.1f} dB", "info",
-                               f"{cfg.f_nyquist/1e9:.1f} GHz")]
+    loss = cm.loss_at(cfg.f_nyquist)
+    # a Touchstone file that ends below Nyquist: the model passes nothing
+    # there, and "-inf dB" in a blue card read as a number
+    cards = [theme.metric_card("Loss @ Nyquist", f"{loss:.1f} dB", "info",
+                               f"{cfg.f_nyquist/1e9:.1f} GHz")
+             if np.isfinite(loss) else
+             theme.metric_card("Loss @ Nyquist", "no signal", "crit",
+                               f"file ends below {cfg.f_nyquist/1e9:.1f} GHz")]
     com_fig = None
     try:
         from halo_serdes.io import NativeCom

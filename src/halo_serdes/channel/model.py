@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -99,6 +100,13 @@ class ChannelModel:
         if cfg.kind == "touchstone":
             if not cfg.file:
                 raise ValueError(f"{label}.kind is 'touchstone' but {label}.file is unset")
+            if not os.path.isfile(cfg.file):
+                # scikit-rf's own message is the bare errno line, which names
+                # neither the field nor where the file was looked for
+                raise FileNotFoundError(
+                    f"{label}.file not found: {cfg.file!r} (looked in "
+                    f"{os.path.abspath(os.path.dirname(cfg.file) or '.')!r}; give an "
+                    "absolute path, or one relative to where the program was started)")
             model = cls.from_touchstone(cfg.file, f_max, cfg.n_freq,
                                         cfg.zs_diff, cfg.zl_diff, cfg.renumber, cfg.lane)
         else:

@@ -16,6 +16,9 @@ from . import common
 TITLE = "Optical"
 TAB_ID = "optical"
 #: Shown with a Run button instead of computing on tab switch (app.py).
+#: the shared study that must be able to run on the configuration (the study
+#: tab's gate asks ``halo_serdes_app.studies.unsupported``)
+NEEDS = "optical"
 STUDY = ("The optical cascade, its level-dependent noise, reach over fibre "
          "length with and without a retimer, and TDECQ. About 20 s on the LPO "
          "preset.")

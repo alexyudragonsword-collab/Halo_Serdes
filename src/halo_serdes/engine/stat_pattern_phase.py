@@ -1226,6 +1226,7 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
     marginal_error = float(np.max(np.abs(p_s[sig] / p0[sig] - 1.0))) if sig.any() else 0.0
     if _PATTERN_PHASE_TRACE is not None:
         _PATTERN_PHASE_TRACE.update(us=us, p0=p0, p_s=p_s, p_err=p_err, pc_raw=pc.copy(), n_steps=n_used,
+                                    mass_state=[m_b.copy() for m_b in mass],
                                     hist=hist, nxt=nxt, margin=margin, var_rest=var_rest, c_post=c_post,
                                     c0=at(pos), c_pre=at(pos - osr), lock=lock, swing=swing, peak=peak)
     if onto_p0 is None:

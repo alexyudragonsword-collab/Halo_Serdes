@@ -14,6 +14,7 @@ here) and ``config_to_values`` (for populating the form from a preset).
 from __future__ import annotations
 
 import dataclasses
+import functools
 import io
 import re
 from pathlib import Path
@@ -167,6 +168,84 @@ def resolve_data_file(rel: str) -> str:
         if cand.exists():
             return str(cand.resolve())
     return rel
+
+@functools.lru_cache(maxsize=8)
+def _touchstone_thru(path: str, mtime_ns: int, renumber: bool, lane: int):
+    """``(f [Hz], |Sdd21| [dB])`` of the thru the engine reads from ``path``.
+
+    Through the engine's own loader, so the lane and the port order are the
+    run's. Keyed on the file's modification time as well: a file exported
+    again under the same name is read again."""
+    import numpy as np
+
+    from halo_serdes.channel import import_diff_network
+
+    sdd = import_diff_network(path, renumber=renumber, lane=lane)
+    with np.errstate(divide="ignore"):
+        il = 20.0 * np.log10(np.abs(sdd.s[:, 1, 0]))
+    return np.asarray(sdd.f, dtype=float), il
+
+
+def channel_status(cfg: LinkConfig, read: bool = False) -> dict:
+    """Whether this config's channel file can be used, before running anything.
+
+    ``{"ok", "message", "level", "note"}`` (and ``short``, the note for a
+    narrow form, when the file was read). ``ok`` is false, with the reason
+    in ``message``, when a Touchstone channel names no file or one that is
+    not there: the configuration itself is valid (a phone build ships the
+    presets but may not ship 4.4 MB of channel files), so without this a
+    client finds out by running the engine and reads the failure as a broken
+    preset. That much costs one ``stat``.
+
+    ``read=True`` also opens the file (a few tenths of a second the first
+    time, then cached) and says in ``note`` what a run would take from it:
+    its band and the loss at this configuration's Nyquist, or -- ``level``
+    ``"warn"`` -- that the band ends below Nyquist. Beyond the file's last
+    frequency the model takes the channel's transmission as zero
+    (``channel.touchstone.interp_s2p``), so such a run still draws an eye and
+    prints a BER, and nothing else on screen says the signal above the band
+    was simply removed (PAM4 at 106 GBd on a file that ends at 15 GHz: BER
+    0.48, "Loss @ Nyquist -inf dB").
+    """
+    out = {"ok": True, "message": "", "level": "", "note": ""}
+    ch = cfg.channel
+    if ch.kind != "touchstone" or cfg.topology is not None:
+        return out
+    if not ch.file:
+        return {**out, "ok": False, "level": "bad", "message": "channel.file is unset",
+                "note": "no file: pick a bundled one or give a path to an .s4p"}
+    path = Path(ch.file)
+    if not path.is_file():
+        return {**out, "ok": False, "level": "bad",
+                "message": f"touchstone file not available here: {ch.file}",
+                "note": f"file not found: {ch.file}"}
+    if not read:
+        return out
+    try:
+        f, il = _touchstone_thru(str(path), path.stat().st_mtime_ns,
+                                 bool(ch.renumber), int(ch.lane))
+    except Exception as exc:            # not a Touchstone file, wrong port count, bad lane
+        return {**out, "ok": False, "level": "bad",
+                "message": f"cannot read touchstone file: {exc}",
+                "note": f"cannot read this file: {exc}"}
+    import numpy as np
+
+    f_lo, f_hi, nyq = float(f[0]) / 1e9, float(f[-1]) / 1e9, cfg.f_nyquist / 1e9
+    out.update(f_min_ghz=f_lo, f_max_ghz=f_hi, points=int(f.size), nyquist_ghz=nyq)
+    if nyq > f_hi:
+        return {**out, "level": "warn",
+                "short": f"ends at {f_hi:.1f} GHz, below Nyquist ({nyq:.1f} GHz): "
+                         "nothing passes above the file's band",
+                "note": f"The channel file ends at {f_hi:.1f} GHz, below this link's "
+                        f"Nyquist ({nyq:.1f} GHz): above the file's band the channel "
+                        "passes nothing. Lower the symbol rate or use a file measured "
+                        f"to at least {nyq:.1f} GHz."}
+    loss = float(np.interp(cfg.f_nyquist, f, il))
+    return {**out, "level": "ok", "il_db_at_nyquist": loss,
+            "short": f"{f_lo:.2g}–{f_hi:.1f} GHz · {loss:.1f} dB at Nyquist",
+            "note": f"{f_lo:.2g}–{f_hi:.1f} GHz, {f.size} points · "
+                    f"{loss:.1f} dB at Nyquist ({nyq:.1f} GHz)"}
+
 
 # --- field kinds -----------------------------------------------------------
 # float / int / bool / enum / opt_enum / str / opt_str / opt_float / opt_int /

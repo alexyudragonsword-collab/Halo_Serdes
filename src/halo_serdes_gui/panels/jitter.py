@@ -155,8 +155,21 @@ def render(rec: RunRecord):
                                "color": theme.PRIMARY}],
                              title=f"Timing bathtub ({stage} stage)",
                              xtitle="phase [UI]", ytitle="BER", logy=True)
+    # a stage whose threshold crossings cover the whole UI: the eye is closed
+    # there (PAM4, or a long channel before the equaliser), and the numbers
+    # below are those of an edge that is not there -- say so rather than let
+    # "TJ 118 %UI" and a one-point bathtub stand as a timing budget
+    closed = [n for n, jr in jb.items() if common.eye_closed(jr, rec.cfg.ui)]
     blocks += [
         theme.section_title("Per-stage jitter budget"),
+        dbc.Alert(
+            f"At {', '.join(closed)} the threshold crossings are spread over the "
+            "whole UI (ISI ≥ 90 %UI): the eye is closed at that point of the chain, "
+            "as it is on a PAM4 link or a long channel before the equaliser. The "
+            "budget and the bathtub of such a stage are not the receiver's timing "
+            "margin; the phase bathtub on Verdict is.",
+            color="light", className="border py-2",
+            style={"fontSize": "0.8rem"}) if closed else None,
         _budget_table(jb, rec.cfg.ui),
         dbc.Row([
             dbc.Col(common.graph(figures.jitter_bar_fig(jb, rec.cfg.ui)), lg=7),

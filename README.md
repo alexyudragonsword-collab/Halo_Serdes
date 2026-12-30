@@ -118,6 +118,7 @@ IEEE 802.3 peters_01_0605 系列(≤15 GHz,适用于 ≤16G 速率)。
 | [`CHANGELOG.md`](CHANGELOG.md) | 更新日志:按里程碑组织的完整演进 |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | **贡献指南**:环境、推送前检查、CI 守什么、按改动类型的额外要求、记录与 PR 约定 |
 | [`AGENTS.md`](AGENTS.md) | 协作规则与导航:六条铁律、阅读顺序(`CLAUDE.md` 是指向它的一行) |
+| [`docs/TUTORIAL.md`](docs/TUTORIAL.md) | **上手教程**:从 Touchstone 到 KP4 裕量,GUI 一步步走一遍 + 等价脚本(十分钟) |
 | [`docs/USAGE.md`](docs/USAGE.md) | **使用指南**:按任务组织(跑链路、扫参数、串扰、COM、AMI、定点、导出) |
 | [`docs/clock_profile.md`](docs/clock_profile.md) | 时钟相噪剖面文件格式:pll_simulator 与本库之间唯一的接缝(f0、L(f)、杂散、单位约定、读取算法) |
 | [`docs/GUI.md`](docs/GUI.md) | GUI 安装/启动/各标签页用法、桌面版打包 |

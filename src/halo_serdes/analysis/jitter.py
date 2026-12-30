@@ -6,8 +6,9 @@
 2. **Spectral thresholding** splits the data-independent residue: spectral
    lines above an adaptive threshold are periodic jitter (Pj), the rest is
    random jitter (Rj = std of the residual).
-3. **Dual-Dirac fit**: Gaussian fits to the two tails of the data-independent
-   histogram give (mu_L, mu_R, sigma) for bathtub extrapolation.
+3. **Dual-Dirac fit**: a straight line on the Q scale through each tail of
+   the data-independent TIE gives (mu_L, mu_R, sigma) for bathtub
+   extrapolation (``_dual_dirac``).
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 import math
 
 import numpy as np
-from scipy.optimize import curve_fit
+from scipy.special import ndtri
 
 from .metrics import qfunc
 
@@ -179,38 +180,53 @@ def jitter_from_crossings(xings: np.ndarray, rising: np.ndarray, ui: float,
 
 
 def _dual_dirac(tie_ind: np.ndarray) -> tuple[float, float, float]:
-    """Fit Gaussians to the two half-height tails of the TIE histogram."""
-    if tie_ind.size < 100:
-        s = float(np.std(tie_ind))
+    """Dual-Dirac fit of the data-independent TIE: ``(mu_l, mu_r, sigma)``.
+
+    The model is two Gaussians of equal weight and one sigma, at ``mu_l`` and
+    ``mu_r``. Far enough out only the nearer one counts,
+    ``P(x < v) = 0.5 * Phi((v - mu_l) / sigma)``, so on the Q scale the tail
+    is a straight line: ``v = mu_l + sigma * Phi^-1(2 P)`` (mirrored on the
+    right). Each tail's line goes by least squares through twelve quantiles
+    of the sample between ``10 / n`` and 2 % (the tail that the sample
+    resolves: ten or more edges beyond every point used), and sigma is the
+    mean of the two slopes.
+
+    On a plain Gaussian this reads sigma about 7 % low and puts the two
+    means about 0.4 sigma either side of the centre -- the model's own
+    account of a tail that is one Gaussian of weight 1, not two of weight
+    1/2 -- and the two nearly cancel in the extrapolation:
+    ``(mu_r - mu_l) + 2 Qinv(2 BER) sigma`` is within 3 % of the Gaussian's
+    own width at 1e-12 (50 000 edges). ``total_jitter`` takes the
+    deterministic part from the other two layers and only sigma from here,
+    so on purely random jitter its random part reads that 7 % low.
+
+    Until 2026-12-30 this fitted a free-amplitude Gaussian to the histogram
+    bins outside each half-height crossing. Three parameters on a handful of
+    bins: on the bundled presets it returned the left mean to the right of
+    the right one (NRZ 16G ``ctle``: +15.0 and -2.0 %UI, sigma 2.8 %UI for a
+    spread of 1.4) or, where it did not converge, the spread itself; on a
+    stage with no random jitter it let scipy's "overflow encountered in
+    matmul" and "Covariance of the parameters could not be estimated" through
+    to the user as the run's warnings.
+
+    Fewer than 160 edges do not resolve a tail: the spread is returned on
+    either side, as before.
+    """
+    x = np.asarray(tie_ind, dtype=np.float64)
+    n = x.size
+    s = float(np.std(x)) if n else 0.0
+    p_lo = 10.0 / max(n, 1)
+    p_hi = max(0.02, 4.0 * p_lo)
+    if p_hi > 0.25:
         return -s, s, s
-
-    scale = 1e12  # fit in picoseconds to keep curve_fit well-conditioned
-    x = tie_ind * scale
-    hist, edges = np.histogram(x, bins=100, density=True)
-    centers = (edges[:-1] + edges[1:]) / 2
-
-    def gaus(v, a, mu, sig):
-        return a * np.exp(-0.5 * ((v - mu) / sig) ** 2)
-
-    half = hist.max() / 2
-    try:
-        # left tail: bins left of the first half-height crossing
-        li = int(np.argmax(hist >= half))
-        ri = len(hist) - int(np.argmax(hist[::-1] >= half))
-        lsel = slice(0, max(li, 3))
-        rsel = slice(min(ri, len(hist) - 3), len(hist))
-        pl, _ = curve_fit(gaus, centers[lsel], hist[lsel],
-                          p0=[hist.max(), centers[max(li - 1, 0)], np.std(x) / 2],
-                          maxfev=5000)
-        pr, _ = curve_fit(gaus, centers[rsel], hist[rsel],
-                          p0=[hist.max(), centers[min(ri, len(hist) - 1)], np.std(x) / 2],
-                          maxfev=5000)
-        mu_l, sig_l = pl[1] / scale, abs(pl[2]) / scale
-        mu_r, sig_r = pr[1] / scale, abs(pr[2]) / scale
-        return float(mu_l), float(mu_r), float((sig_l + sig_r) / 2)
-    except (RuntimeError, ValueError):
-        s = float(np.std(x) / scale)
+    p = np.geomspace(p_lo, p_hi, 12)
+    z = ndtri(2.0 * p)                               # negative: Phi^-1(2 P)
+    sig_l, mu_l = np.polyfit(z, np.quantile(x, p), 1)
+    sig_r, mu_r = np.polyfit(-z, np.quantile(x, 1.0 - p), 1)
+    sigma = 0.5 * (sig_l + sig_r)
+    if not (np.isfinite(mu_l) and np.isfinite(mu_r) and np.isfinite(sigma)) or sigma < 0.0:
         return -s, s, s
+    return float(mu_l), float(mu_r), float(sigma)
 
 
 # two-sided Q scaling for total-jitter extrapolation (2 * Qinv(BER))
@@ -297,10 +313,19 @@ def format_jitter_budget(budget: dict[str, JitterResult], ui: float,
 
 
 def make_bathtub(jr: JitterResult, ui: float, n_pts: int = 201) -> tuple[np.ndarray, np.ndarray]:
-    """Timing bathtub BER(t) across the UI from the dual-Dirac model:
-    BER(t) = 0.5[Q((t - mu_l)/sigma) + Q((ui - t + mu_r ... )] (PyBERT
-    make_bathtub folded-CDF construction, Gaussian-extrapolated)."""
+    """Timing bathtub BER(t) across the UI from the dual-Dirac model.
+
+    The edge at 0 is in error when it comes later than ``t``, which is its
+    right tail, ``Q((t - mu_r) / sigma)``; the edge at ``ui`` when it comes
+    earlier, its left tail, ``Q((ui - t + mu_l) / sigma)``:
+    ``BER(t) = 0.5 [Q((t - mu_r)/sigma) + Q((ui - t + mu_l)/sigma)]``.
+
+    Until 2026-12-30 the two means were the other way round (``t - mu_l``
+    and ``ui - t + mu_r``), so deterministic jitter opened the eye by
+    ``mu_r - mu_l`` instead of closing it by that much.
+    """
     t = np.linspace(0, ui, n_pts)
-    left = qfunc((t - (jr.mu_l + 0.0)) / max(jr.rj_dd, 1e-18))
-    right = qfunc(((ui - t) + jr.mu_r) / max(jr.rj_dd, 1e-18))
+    sig = max(jr.rj_dd, 1e-18)
+    left = qfunc((t - jr.mu_r) / sig)
+    right = qfunc(((ui - t) + jr.mu_l) / sig)
     return t, 0.5 * np.clip(left + right, 1e-30, 1.0)
