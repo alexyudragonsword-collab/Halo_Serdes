@@ -316,6 +316,17 @@ def _pattern_phase_factor(pulse: Waveform, pulse_pd: Waveform, osr: int, lock: f
     With the votes' source below (2026-12-27) those read 1.01 / 1.11 /
     1.05 / 1.21x and 2.8e-8.
 
+    Against a longer reference (31 errors in 1.99e9 symbols, 1.56e-8;
+    2026-12-30) the preset's 2.84e-8 is 1.8x, in two parts. 18 % is the
+    grid: 0.5 sample a bin reads 2.84e-8, 0.25 2.40e-8, 0.125 2.32e-8 --
+    the integrator's push on a tail that falls 3x a bin (``second_order``
+    carries too much there, an exponentially fitted flux too little; at
+    12 mV and above halving the bin moves the read by under 1 %). The
+    rest is the votes 6 / 7 / 8 samples late, 6 / 8 / 25 % more often
+    late than the time engine's, step upon step: with those rates the
+    time engine's the tail and the read are its own. The votes do not
+    see the far history's fields (ROADMAP P2 #45).
+
     Under a tone the three are in as well (``_UNDER_A_TONE_TOO``; the far
     history carried round the cycle as two decaying fields, within
     0.01 mV of the exact ones), with two things more:

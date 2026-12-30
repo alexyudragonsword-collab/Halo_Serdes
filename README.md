@@ -74,7 +74,7 @@ halo-serdes-gui                                     # 或 python -m halo_serdes_
 | 硬件 | `rtl/` | FFE+DFE+slicer、带 CDR 的数字后端、sliding / Viterbi / 降状态(DFSE)MLSD 的 SystemVerilog 独立实现,与 Python 黄金模型 bit-exact lockstep |
 
 **规模**(2026-12-27):核心库 ~21.8k 行 / 应用层与 GUI ~6.4k 行 / 测试 ~19.7k 行 / 示例 ~7.1k 行;
-**1507 项测试**(1506 通过、1 项跳过,本地全量 2026-12-27,feat/p45-tone-speed,装了 iverilog、旁边有 pll_simulator 检出;没有它时 vendor 检查的 2 项跳过,是 1504 / 3;闭式解、黄金数据、数值等价、双引擎交叉校验、RTL lockstep)、
+**1536 项测试**(1535 通过、1 项跳过,本地全量 2026-12-30,feat/p45-preset-deep-walkthrough,装了 iverilog、旁边有 pll_simulator 检出;没有它时 vendor 检查的 2 项跳过,是 1533 / 3;闭式解、黄金数据、数值等价、双引擎交叉校验、RTL lockstep)、
 **47 个编号示例**(`examples/00`–`46`)。(2026-11-02 时为 20.2k / 6.2k / 18.5k / 7.1k 行;2026-10-03 时为 9.8k / 4.2k / 7.3k / 4.4k 行、1015 项测试。)
 
 ## 路线图
