@@ -279,6 +279,11 @@ TI 失配的 lane offset / gain / skew 在主流上、接在发端抖动与接�
 
 ### API 类
 
+**Touchstone 文件的频带以外,信道传输是零,不是外推。**(2026-12-30)`interp_s2p` 对 S21 / S12 在文件测量频带以外填零(反射按端点外推、封顶 1)——
+对"不知道的频段不编造通带"是对的,但后果是静默的:只测到 15 GHz 的文件跑 106 GBd(Nyquist 53 GHz)照样出眼图,BER 0.48,
+`loss_at(f_nyquist)` 是 `-inf`,界面上曾印成 "-inf dB" / "NaN dB"、手机文案还说"外推"。**规则:凡是把配置的频率和文件的频带放在一起的地方,
+先问 `config_bridge.channel_status(cfg, read=True)`;显示插损前判 `isfinite`。** `tests/test_walkthrough.py` 守着运行警告、两端的卡片和 API 的 `note`。
+
 **收了参数却不用,比不收更糟。** `_mlsd_post_detect(cfg, y, dec, ...)` 把接收机的判决 `dec` 传进来,`post_detect` 却丢掉它、
 自己对 y 做最近电平切片再交给 sliding 检测器。没有 PR 时 y 已经减过 DFE,切片 ≈ `dec`,看不出来;1 + 0.5D 目标下 y 里**故意**
 留着 0.5·v[k−1],切片把它当噪声,"MLSD"让 SER 从 2e-5 变 3e-2;定点路径照抄了这个起步("与浮点一致")。独立的示例 27 也因此
@@ -826,6 +831,16 @@ BER 5.5e-4 → 1.0e-4。**规则:新的噪声源要进起始求解,不能指望�
 **规则:全尺寸重跑带长网格的示例时,38 / 42 / 43 单独跑或 `--jobs 1`。**
 
 ### 其他
+
+**Plotly 的 `add_hline / add_vline(annotation_text=...)` 在对数轴上把标注放在 10^值。**(2026-12-30)线本身画对了,标注的坐标却按线性值交给对数轴:
+FEC 页的 "this run"(BER 1e-4)标在 x = 10^(1e-4) ≈ 1,还把轴撑到 2;浴盆的 "time-domain MC" 标在 BER = 1。两处标注互相压着放了很久 ——
+截图里线在、字也在,只是不在一处。**规则:对数轴上的参考线走 `figures.guide_line(..., log=True)`(标注坐标取 log10);新图不要直接用 `annotation_text`。**
+
+**直方图上的自由幅度高斯拟合不是尾部拟合。**(2026-12-30)`_dual_dirac` 原先对 TIE 直方图的左右两半各 `curve_fit` 一个幅度、均值、σ 都放开的高斯:
+样本多数在峰附近,拟合由主体决定,尾部说了不算;重尾时两个均值颠倒(左 > 右),边沿少或分布是尖峰时 scipy 报溢出 / 协方差无法估计,
+这两条警告跟着每次 PAM4 224G 运行出现在界面上。dual-Dirac 的定义就在 Q 标度上:尾部分位点对 `Φ⁻¹(2P)` 是直线,斜率 σ、截距 μ。
+**规则:要外推尾巴就在尾巴上拟合(分位点 / Q 标度),并拿已知答案的合成分布核一遍(两个 Dirac + 高斯、正弦 + 高斯、纯高斯、尖峰)。**
+顺带:预算条形图的 Rj 段用的是谱残差的 rms × 14,TJ 标记用的是 dual-Dirac,两个估计在非高斯的级上不相等(NRZ 16G 的 tx 级 TJ 10.9 %UI 标在条顶 14.6 %UI 之下)—— 不是 bug,别把它们"对齐"。
 
 **`*_dims.svh` 的移位量要用 `localparam int`,不能用 `longint`。** Verilator 5.020 在常量折叠时把
 `longint >>> <longint localparam>` 算成 0(`int` 移位量、逻辑 `>>`、非常量左操作数都对;Icarus 12 全对;Verilator 5.053 已修)。

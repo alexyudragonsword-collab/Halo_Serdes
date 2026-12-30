@@ -466,7 +466,10 @@ LPO 预设 53 GBd 2.95 / 5.92 / 17.35 dB。GUI TDECQ 研究对 PAM6 / PAM8 放�
 ### 12. 方向候选(2026-10-28 记,未调研,下次询问时重新评估)
 最近几轮都在两个引擎互相对照的精度上,增量越来越小。以下是更可能改变结论或使用体验的方向,只是判断,没量过:
 - ~~**对外校验**~~(2026-10-30 做了 serdespy 那一半:信道与三条链路的 SER,`tools/external_check.py`、`cairn/external-validation.md`;发现冲激截断的偏差,记为 P1 #42,2026-10-30 已修)。余下:IEEE 802.3 COM 的参考信道 / 参考结果(本环境经代理取不到 IEEE 的表格与信道文件)、SerDes PyBERT(PyPI 上的 `pybert` 是同名 NLP 包,源码仓经代理 403)、公开的测量数据。
-- **使用者视角走一遍**:GUI / Android app 上的典型任务端到端走通,记下卡住的地方;补一个"从 Touchstone 到 KP4 裕量"的上手教程(`docs/`)。
+- ~~**使用者视角走一遍**~~(2026-12-30 做了:桌面 GUI 用浏览器驱动走了"Touchstone → 运行 → KP4 裕量",九处卡住的地方修了、各有测试
+  (`tests/test_walkthrough.py`),教程 `docs/TUTORIAL.md`;见 CHANGELOG。手机只走了共用层与 Kotlin 文案 —— 没有在设备或模拟器上点过,这半边仍欠。
+  走的时候看到、没改的:① 手机 Touchstone 卡片的 "frequency points" 是模型网格(8192),不是文件的点数;② `total_jitter` 只用 dual-Dirac 的 σ,
+  纯随机抖动读低约 2 %(5 万个边沿 13.74 对 14.07);③ Jitter 页对闭眼的级只加了说明,表和浴盆照旧画;④ Compare、YAML 导入导出、窄屏抽屉这次没走。)
 - ~~**代码健康**~~(2026-10-30 做了:`engine/statistical.py` 2994 → 1272 行,`stat_pdf` / `stat_noise` / `stat_pr` / `stat_loop` / `stat_pattern_phase` 五个模块,47 个定义 AST 逐个相同、指纹 986 值逐位不变;同日 `run_statistical` 拆成 `_stat_setup` / `_stat_phase` / `_stat_read`(约 350 / 455 / 180 行,入口本身 40 行),指纹逐位不变)。
 - **功能缺口**:对照「边界」与 #11 光互联余项,看有没有实际要用、现在做不了的(例如 #11 里被代理拦截的标准条文)。
   (2026-11-02 盘点,只列不做 —— 代码里显式拒绝或标"不建"的组合,按"真实使用会撞上"排序,代价是粗估:
