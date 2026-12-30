@@ -21,6 +21,7 @@
 - ROADMAP #12"使用者视角走一遍"划掉并留四条没走到的(Compare / YAML / 窄屏、真机、`total_jitter` 纯随机低 2 %、手机卡片的频点数);#45 (f) 改写。
   指针:`cairn/DSP发端与PR.md` §50、`cairn/engineering-pitfalls.md`(测量类 2 条、API 类 1 条、其他 2 条)、`docs/TUTORIAL.md`、`halo_serdes_app/config_bridge.py::channel_status`、`analysis/jitter.py::_dual_dirac`。
 - 测试 1536(1535 通过、1 跳过,本地全量三片 10–16 分钟;`test_gui_phase0` 一项因表单多了 datalist 红过,已改);Android 替身(Cython 编译四个模块,共用层 7 个测试文件)126 过 4 跳。模型读数逐位不变(代码只加了迹里的 `mass_state` 与文档字符串)。
+- 本 PR(#158)的 CI(头 `4c81e0c`,35 成功 1 跳过;47 个全尺寸示例本地也逐字对上):lint / vendor-drift 0.1–0.2、rtl-lockstep 0.7–1.1、import-clean 2.9 / 3.6、pyinstaller 3.2、APK 1.7 / 2.3、编译 APK 7.7 / 9.4(模拟器 4.9 / 5.5)、模拟器 4.6–5.0、Chaquopy 库 3.2 / 3.8、examples 17.0 / 21.8、full 24.1、test 21.5–42.4、nuitka 28.7、nuitka-onefile 26.2 分钟(两条 Nuitka 都恢复到缓存,3724 个 C 文件 3723 个命中 —— 看过 job 日志)。push 那一趟的 API 34 模拟器第一次挂在 SDK 系统镜像下载损坏上(1 分钟),重跑一次通过。
 
 ## 2026-12-27 · P2 #45 (g):有音的运行提速,读数不动(feat/p45-tone-speed)
 
