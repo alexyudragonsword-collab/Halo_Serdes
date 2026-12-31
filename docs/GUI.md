@@ -16,7 +16,8 @@ halo-serdes-gui                      # or: python -m halo_serdes_gui
 Then open <http://127.0.0.1:8050/>. Options: `--host`, `--port`, `--debug`.
 
 A screenshot-by-screenshot walkthrough of the tabs is in
-[`GUI_tour.md`](GUI_tour.md).
+[`GUI_tour.md`](GUI_tour.md); a ten-minute first task, from a Touchstone file
+to the KP4 margin, is [`TUTORIAL.md`](TUTORIAL.md).
 
 Bootstrap (Flatly) is vendored under `src/halo_serdes_gui/assets/`, so the app
 is fully self-contained — no network/CDN needed. `galois` (real RS codec) and
@@ -65,7 +66,13 @@ you type, before Run is refused (the bounds are `schema.FIELD_BOUNDS`, which the
 configuration's own checks read; rules across two fields, such as
 `tx.fir_n_pre < len(tx.fir_taps)`, still only show when the configuration is
 built). Frequencies show in GHz/GBd; optional fields accept
-blank = "unset". **YAML** exports the form or imports a config.
+blank = "unset". The **Touchstone file** field (2026-12-30) lists the files
+shipped with the program as you click into it, and says under the field what
+the program makes of the path: the file's band and its loss at this link's
+Nyquist, `file not found`, `cannot read this file`, or — in amber — that the
+file ends below Nyquist, where the channel model passes nothing above the
+file's band (the phone's Channel file card reads the same check,
+`halo_serdes_app.config_bridge.channel_status`). **YAML** exports the form or imports a config.
 
 **Right: four workspaces.** A run is cached server-side; switching views
 re-renders from it instantly. Above them:
@@ -78,7 +85,9 @@ re-renders from it instantly. Above them:
   Eight unpinned runs are kept.
 - a banner when the form has changed since the run on screen: the fields, or
   for a run of another configuration how many differ;
-- the run's warnings, once. The mixed-signal envelope warning is left to the
+- the run's warnings, once. A Touchstone file that ends below the link's
+  Nyquist comes first (2026-12-30: such a run used to show BER 0.48 and
+  "Loss @ Nyquist -inf dB" without a word). The mixed-signal envelope warning is left to the
   top bar; the solvers' numerical warnings (an overflow inside a fit, a
   covariance that could not be estimated) fold into one collapsed line.
 
@@ -97,9 +106,9 @@ bar's button) and closes it again (**▤ Results**; a run closes it too).
 | | Channel | insertion loss, impulse, pulse + ISI cursors, behavioral COM | from `LinkConfig` |
 | | CTLE | CTLE Bode + realized peaking | |
 | | ADC | per-lane SER, code histogram, TI mismatch, converged FFE/DFE | `adc_dsp` only |
-| | Equaliser | DFE tap trajectories + convergence learning curve | enable `dfe.adapt` |
+| | Equaliser | DFE tap trajectories + convergence learning curve; on an ADC + DSP receiver, which keeps no tap history, the FFE / DFE taps where the run left them (2026-12-30; it was two empty charts) | enable `dfe.adapt` |
 | | CDR | recovered-phase acquisition + PD activity | |
-| | Jitter | per-stage jitter budget; clock profile vs CDR | repeating pattern |
+| | Jitter | per-stage jitter budget; clock profile vs CDR. A stage whose crossings cover the whole UI (ISI ≥ 90 %UI: PAM4, or a long channel before the equaliser) is named as a closed eye, whose budget is not the receiver's timing margin (2026-12-30; Verdict's TJ@1e-12 card then shows "—" rather than e.g. 155.7 %UI on a passing link) | repeating pattern |
 | **Studies** | Sweeps / Reach | statistical reach vs channel loss + KP4/KR4 | analytic channel |
 | | FEC | pre→post-FEC projection (KP4/KR4/concatenated), this-run marker | formulas |
 | | Crosstalk | FEXT/NEXT coupling sweep (StatEye) + multi-lane ICN (~√N) & 802.3 COM vs aggressor count | synthetic aggressors / aggressor_bank |
@@ -114,7 +123,11 @@ bar's button) and closes it again (**▤ Results**; a run closes it too).
 In Diagnose, clicking a stage on the left shows that stage's view (Channel →
 Channel, Receiver front end → CTLE, Equaliser → Equaliser, ...). Studies take
 from about a second to one or two minutes (the deep-BER JTOL; about five on an NRZ link with a DFE and a bang-bang CDR), so each shows what it computes and a
-**▶ Run** button. A study runs in the background like a run (one job at a
+**▶ Run** button. A study the shown run's configuration cannot do says so
+before it is run and disables the button (2026-12-30: reach and COM vary the
+analytic channel's length, fixed-point replay needs an `adc_dsp` run, Optical
+needs a topology; the phone's `study` call declines the same way before any
+engine runs). A study runs in the background like a run (one job at a
 time: Run waits for a study and a study for a run), with its progress and
 **■ Cancel** in the top bar; a cancel stops it between two of its engine
 runs. The result is kept per run, and one that finishes while another view

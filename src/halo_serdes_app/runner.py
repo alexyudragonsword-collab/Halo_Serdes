@@ -25,7 +25,7 @@ from halo_serdes.engine import run_time_link
 from halo_serdes.engine.static_link import run_static_link
 from halo_serdes.engine.statistical import run_statistical
 
-from .config_bridge import build_config
+from .config_bridge import build_config, channel_status
 
 _RESULTS: dict[str, "RunRecord"] = {}
 _ORDER: list[str] = []
@@ -150,6 +150,11 @@ def run_link(cfg: LinkConfig, engines: tuple[str, ...] | None = None,
                 progress("done")
             rec.warnings = [str(w.message) for w in caught
                             if _keep_warning(str(w.message))]
+            # a channel file that ends below Nyquist: the run is of a link with
+            # nothing above the file's band, and only this says so
+            band = channel_status(cfg, read=True)
+            if band["level"] == "warn":
+                rec.warnings.insert(0, band["note"])
     except Cancelled:
         # Deliberately not recorded as an error: the run was abandoned, not
         # broken, and the caller distinguishes the two.

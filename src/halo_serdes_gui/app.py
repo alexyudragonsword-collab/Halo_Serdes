@@ -33,14 +33,15 @@ import dash_bootstrap_components as dbc
 from dash import ALL, MATCH, Dash, Input, Output, State, ctx, dcc, html, no_update
 
 from halo_serdes_app import api
+from halo_serdes_app import studies as app_studies
 
 from . import config_bridge as cb
 from . import field_meta as fm
 from . import history as hist
 from . import theme
 from .config_form import (
-    ROW_BAD, ROW_CLASS, advanced_count, arch_control, render_form, values_from_states,
-    visibility,
+    ROW_BAD, ROW_CLASS, advanced_count, arch_control, channel_note, render_form,
+    values_from_states, visibility,
 )
 from .panels import (
     adaptation, adc, ami_com, backchannel, cdr, channel, compare, crosstalk, ctle,
@@ -230,12 +231,19 @@ _STUDY_CACHE_MAX = 24
 
 
 def _study_gate(panel, rec):
-    """A study tab before it has run: what it computes, and its Run button."""
+    """A study tab before it has run: what it computes, and its Run button --
+    or, when this run's configuration cannot do the study (``NEEDS`` names the
+    shared study whose ``studies.unsupported`` decides), why not, with the
+    button off: the tab used to take the click, run for seconds and then
+    say so."""
+    why = app_studies.unsupported(getattr(panel, "NEEDS", ""), rec.cfg)
     return html.Div([
         html.Div(panel.STUDY, style={"fontSize": "0.85rem", "color": theme.INK,
                                      "marginBottom": "0.5rem"}),
+        dbc.Alert(f"Not available for this run. {why}", color="light",
+                  className="border py-2") if why else None,
         dbc.Button(f"▶  Run {panel.TITLE}", id="study-run", color="primary",
-                   size="sm", className="mb-2"),
+                   size="sm", className="mb-2", disabled=bool(why)),
     ])
 
 
@@ -351,9 +359,14 @@ def _register_callbacks(app: Dash) -> None:
         """Mark the rows whose value is outside the field's range, with the
         range under the input -- before Run says the configuration is
         invalid (the bounds ``__post_init__`` reads, ``schema.FIELD_BOUNDS``)."""
-        bad = cb.range_errors(values_from_states(ids, vals))
+        values = values_from_states(ids, vals)
+        bad = cb.range_errors(values)
+        hints = dict(bad)
+        note = channel_note(values)          # the Touchstone file: found? its band?
+        if note is not None:
+            hints.setdefault("channel.file", note)
         return ([ROW_BAD if r["path"] in bad else ROW_CLASS for r in row_ids],
-                [bad.get(r["path"], "") for r in row_ids])
+                [hints.get(r["path"], "") for r in row_ids])
 
     @app.callback(Output({"type": "cfg", "path": ALL}, "value"),
                   Input("preset", "value"),

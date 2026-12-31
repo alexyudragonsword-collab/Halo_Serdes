@@ -97,7 +97,10 @@ def test_labels_carry_their_help_and_rows_their_visibility():
     form = render_form(_values(NRZ), stage="channel")
     text = _text(form)
     assert field_meta.HELP["channel.r_skin"] in text      # the label's title
-    secs = {sec.id["sid"]: sec for stage in form.children for sec in stage.children}
+    # the form's children: the stage blocks, and the bundled-channel datalist beside them
+    stages = [c for c in form.children if isinstance(getattr(c, "id", None), dict)]
+    assert [c.id for c in form.children if c not in stages] == ["bundled-channels"]
+    secs = {sec.id["sid"]: sec for stage in stages for sec in stage.children}
     assert secs["adc"].style == {"display": "none"} and secs["channel"].style is None
 
 

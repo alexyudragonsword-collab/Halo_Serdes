@@ -17,6 +17,8 @@ from typing import Any
 import dash_bootstrap_components as dbc
 from dash import html
 
+from halo_serdes_app.config_bridge import build_config, bundled_channels, channel_status
+
 from . import theme
 from .config_bridge import SECTIONS
 from .field_meta import (
@@ -61,9 +63,47 @@ def _control(field: dict, value: Any):
                          step=1 if kind in ("int", "opt_int") else "any",
                          debounce=True, **lim)
     # text-like: str, opt_str, tuple_float, opt_tuple_float
+    extra = {}
+    if field["path"] in CHANNEL_FILES:
+        # the bundled files as the box's suggestions; any path can be typed
+        extra = {"list": CHANNEL_LIST_ID, "placeholder": "bundled file or a path to .s4p"}
     return dbc.Input(id=cid, type="text",
                      value="" if value is None else str(value), size="sm",
-                     debounce=True)
+                     debounce=True, **extra)
+
+
+#: The Touchstone file fields. A bare text box gave no way to find the files
+#: the program ships (the phone has listed them since its first build): each
+#: now offers them, as the repo-relative spelling the presets use.
+CHANNEL_FILES = ("channel.file", "topology.seg_a.file", "topology.seg_b.file")
+CHANNEL_LIST_ID = "bundled-channels"
+
+
+def channel_datalist():
+    """The bundled Touchstone files as a ``<datalist>`` for ``CHANNEL_FILES``."""
+    return html.Datalist(
+        [html.Option(value=f"data/channels/{c['name']}",
+                     label=f"bundled · {c['bytes'] / 1e6:.1f} MB")
+         for c in bundled_channels()], id=CHANNEL_LIST_ID)
+
+
+def channel_note(values: dict[str, Any]):
+    """What goes under the Touchstone file box: that the file is missing or
+    unreadable, that it ends below this link's Nyquist, or its band and the
+    loss at Nyquist (``config_bridge.channel_status``). ``None`` when the
+    channel is not a file or the form does not build yet."""
+    if values.get("channel.kind") != "touchstone":
+        return None
+    try:
+        st = channel_status(build_config(values), read=True)
+    except Exception:
+        return None
+    if not st["note"]:
+        return None
+    # the short wording in the box's column, the whole sentence on hover (a
+    # run on a file that ends below Nyquist carries it as its warning)
+    return html.Span(st.get("short", st["note"]), title=st["note"],
+                     className=f"cfg-note cfg-note-{st['level']}")
 
 
 _HIDDEN = {"display": "none"}
@@ -140,7 +180,7 @@ def render_form(values: dict[str, Any], stage: str = "link", advanced: bool = Fa
                                   else _HIDDEN))
         blocks.append(html.Div(parts, id={"type": "cfg-stage", "sid": sid},
                                style=None if sid == stage else _HIDDEN))
-    return html.Div(blocks)
+    return html.Div([channel_datalist(), *blocks])
 
 
 def visibility(values: dict[str, Any], row_ids: list[dict], sec_ids: list[dict],

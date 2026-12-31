@@ -8,6 +8,8 @@ labelled placeholder instead of raising, so panels stay robust.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -90,8 +92,8 @@ def bathtub_fig(stat, mc_ber=None, title="Phase bathtub", height=340) -> go.Figu
                     title=title, xtitle="sampling phase [UI]", ytitle="BER",
                     logy=True, height=height)
     if mc_ber is not None and mc_ber > 0:
-        fig.add_hline(y=mc_ber, line=dict(color=theme.ACCENT, dash="dash", width=1),
-                      annotation_text=f"time-domain MC {mc_ber:.1e}")
+        guide_line(fig, y=mc_ber, text=f"time-domain MC {mc_ber:.1e}", log=True,
+                   line=dict(color=theme.ACCENT, dash="dash", width=1))
     return fig
 
 
@@ -466,6 +468,34 @@ def taps_fig(ffe_taps=None, dfe_taps=None, ffe_pre: int = 0,
     return fig
 
 
+def guide_line(fig: go.Figure, *, x: float | None = None, y: float | None = None,
+               text: str = "", log: bool = False, line: dict | None = None) -> None:
+    """A vertical (``x``) or horizontal (``y``) guide line with its label.
+
+    ``log`` says the line's axis is logarithmic. Plotly then wants an
+    annotation's coordinate as log10 of the value, which ``add_hline`` /
+    ``add_vline`` do not do for their ``annotation_text``: the label of a
+    line at 1e-15 landed at 10^1e-15 = 1 (the top of the chart, far from its
+    line) and stretched the axis to reach it. Until 2026-12-30 the FEC tab's
+    "this run" and "1e-15 target" sat on top of each other at pre-FEC BER
+    = 1, with the x axis drawn out to 2, and the bathtub's "time-domain MC"
+    label sat at BER = 1 whatever the BER was.
+    """
+    line = line or dict(color=theme.MUTED, dash="dot", width=1)
+    if y is not None:
+        fig.add_hline(y=y, line=line)
+        if text:
+            fig.add_annotation(x=1, xref="x domain", xanchor="right",
+                               y=math.log10(y) if log else y, yref="y",
+                               yanchor="bottom", text=text, showarrow=False)
+    else:
+        fig.add_vline(x=x, line=line)
+        if text:
+            fig.add_annotation(x=math.log10(x) if log else x, xref="x", xanchor="left",
+                               y=1, yref="y domain", yanchor="top", text=text,
+                               showarrow=False)
+
+
 # --- generic line / semilogy (reused by many study tabs) -------------------
 
 def lines_fig(traces: list[dict], title="", xtitle="", ytitle="",
@@ -480,9 +510,9 @@ def lines_fig(traces: list[dict], title="", xtitle="", ytitle="",
                         line=dict(dash=t.get("dash"), color=t.get("color")),
                         marker=dict(size=6))
     for h in (hlines or []):
-        fig.add_hline(y=h["y"], line=dict(color=h.get("color", theme.GOOD),
-                      width=1, dash=h.get("dash", "dot")),
-                      annotation_text=h.get("text", ""))
+        guide_line(fig, y=h["y"], text=h.get("text", ""), log=logy,
+                   line=dict(color=h.get("color", theme.GOOD), width=1,
+                             dash=h.get("dash", "dot")))
     for s in (vspans or []):
         fig.add_vrect(x0=s["x0"], x1=s["x1"], fillcolor=s.get("color", "#000"),
                       opacity=s.get("opacity", 0.06), line_width=0,

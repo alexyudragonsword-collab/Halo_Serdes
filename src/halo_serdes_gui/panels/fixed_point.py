@@ -13,6 +13,9 @@ from . import common
 TITLE = "Fixed-Point"
 TAB_ID = "fixed"
 #: Shown with a Run button instead of computing on tab switch (app.py).
+#: the shared study that must be able to run on the configuration (the study
+#: tab's gate asks ``halo_serdes_app.studies.unsupported``)
+NEEDS = "fixedpoint"
 STUDY = ("Bit-true replay of the captured ADC codes at each weight word length "
          "(the BER wall). Needs an ADC run.")
 

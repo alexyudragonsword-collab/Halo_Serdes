@@ -48,6 +48,7 @@ from .config_bridge import (
     preset_names,
     range_errors,
     yaml_to_config,
+    channel_status,
 )
 
 #: Bumped when the response shape changes in a way a client must notice.
@@ -228,24 +229,12 @@ def _m_derive(payload: dict) -> dict:
 
 
 def _channel_status(cfg) -> dict:
-    """Whether this config's channel data is actually reachable, before running.
-
-    A touchstone preset names a repo-relative ``.s4p``; ``build_config`` has
-    already rewritten it to an absolute path if one was found. When none was
-    — an Android build ships the YAML presets but not the 4.4 MB of channel
-    files — the config is still perfectly valid, so ``valid`` stays true and
-    this reports separately. Without it a client can only discover the problem
-    by running the engine and catching the failure, which is how it reads to a
-    user: as a broken preset rather than as an absent file.
-    """
-    if cfg.channel.kind != "touchstone":
-        return {"ok": True, "message": ""}
-    if not cfg.channel.file:
-        return {"ok": False, "message": "channel.file is unset"}
-    if Path(cfg.channel.file).exists():
-        return {"ok": True, "message": ""}
-    return {"ok": False,
-            "message": f"touchstone file not available here: {cfg.channel.file}"}
+    """Whether this config's channel file is reachable -- one ``stat``, no read
+    (``config_bridge.channel_status``, which also holds the reasons).
+    ``derive`` runs on every edit of the form, so it does not open the file;
+    ``import_touchstone`` and a run's warnings say what is in it."""
+    st = channel_status(cfg)
+    return {"ok": st["ok"], "message": st["message"]}
 
 
 def _m_to_yaml(payload: dict) -> dict:
@@ -331,6 +320,11 @@ def _m_study(payload: dict) -> dict:
     handle = payload.get("handle")
     rec = runner.get(handle) if handle else None
     if rec is None:
+        # a study this configuration cannot run says so now, not after the
+        # engine run it would have needed
+        why = studies.unsupported(name, build_config(payload.get("values") or {}))
+        if why:
+            return {"name": name, "handle": None, "note": why, "data": {}, "plots": []}
         engines = ("time",) if name in _TIME_STUDIES else ("stat",)
         rec = runner.run_from_values(payload.get("values") or {}, engines=engines)
         if not rec.ok:
@@ -684,10 +678,13 @@ def _m_import_touchstone(payload: dict) -> dict:
     The number that matters most is not the insertion loss — it is the file's
     own frequency span. Measured `.s4p` files routinely stop well below the
     Nyquist of the config they get pointed at (the bundled peters set ends near
-    15 GHz), and beyond it the channel model extrapolates conservatively. That
-    still produces a plot and a BER, so nothing on screen would otherwise say
-    the answer came from extrapolation rather than from data. `extrapolated`
-    does.
+    15 GHz), and beyond it the channel model passes nothing (transmission
+    filled with zero, reflections extrapolated). That still produces a plot
+    and a BER, so nothing on screen would otherwise say the signal above the
+    file's band was removed rather than measured. `extrapolated` does, and
+    `note` words it (until 2026-12-30 this said the model "extrapolates
+    conservatively" and the phone called the loss "extrapolated, not
+    measured"; there is no loss there to extrapolate).
     """
     from halo_serdes.channel import ChannelModel, import_diff_network
 
@@ -714,16 +711,24 @@ def _m_import_touchstone(payload: dict) -> dict:
 
     il = ch.insertion_loss_db()
     idx = int(np.argmin(np.abs(ch.f - nyq)))
+    beyond = bool(nyq > file_f_max)
     return _jsonable({
         "file": path,
         "name": ch.name,
         "file_f_max_ghz": file_f_max / 1e9,
         "n_freq": int(ch.f.size),
         "nyquist_ghz": nyq / 1e9,
-        "il_db_at_nyquist": float(il[idx]),
+        # None past the file's band: the model's transmission is zero there
+        # (``interp_s2p``), which is no loss to quote (it went out as -inf,
+        # null in JSON, and the phone printed "NaN dB" until 2026-12-30)
+        "il_db_at_nyquist": None if beyond else float(il[idx]),
         # True when the config asks the model about frequencies the file does
         # not contain, so the client can say where the number came from.
-        "extrapolated": bool(nyq > file_f_max),
+        "extrapolated": beyond,
+        # what to tell the user about the file, worded once for every client
+        "note": channel_status(
+            dataclasses.replace(cfg, topology=None, channel=dataclasses.replace(
+                cfg.channel, kind="touchstone", file=path)), read=True)["note"],
     })
 
 

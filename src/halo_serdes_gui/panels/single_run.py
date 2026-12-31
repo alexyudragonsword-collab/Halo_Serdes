@@ -34,9 +34,17 @@ def _metric_cards(rec: RunRecord):
                 and rec.cfg.rx.arch == "mixed_signal"):
             from halo_serdes.analysis.jitter import total_jitter
             stage = "ctle" if "ctle" in jb else next(iter(jb))
-            tj = total_jitter(jb[stage], 1e-12) / rec.cfg.ui * 100
-            cards.append(theme.metric_card("TJ@1e-12", f"{tj:.1f} %UI", "info",
-                                           f"at the {stage} output"))
+            if common.eye_closed(jb[stage], rec.cfg.ui):
+                # ...and with a DFE behind a long channel the CTLE output is
+                # closed too: the NRZ 16G preset passed by 3.3 decades with
+                # "TJ@1e-12 155.7 %UI" on this card (until 2026-12-30)
+                cards.append(theme.metric_card(
+                    "TJ@1e-12", "—", "muted",
+                    f"eye closed at the {stage} output, before the DFE"))
+            else:
+                tj = total_jitter(jb[stage], 1e-12) / rec.cfg.ui * 100
+                cards.append(theme.metric_card("TJ@1e-12", f"{tj:.1f} %UI", "info",
+                                               f"at the {stage} output"))
     cards.append(theme.metric_card("Engine", "+".join(rec.engines) or "—",
                                    "muted", f"{rec.elapsed_s:.2f} s"))
     return common.cards_row(cards)

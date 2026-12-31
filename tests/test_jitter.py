@@ -1,6 +1,7 @@
 """Tx jitter injection tests: injected statistics must be recoverable."""
 
 import numpy as np
+import pytest
 
 from halo_serdes.config import LinkConfig
 from halo_serdes.config.schema import ClockConfig, TxConfig
@@ -132,3 +133,87 @@ def test_budget_none_when_pattern_too_short():
     res = run_time_link(cfg, collect_jitter=True)
     jb = res.extras["jitter_budget"]
     assert jb is not None and "_note" in jb
+
+
+# ---- dual-Dirac tail fit (rewritten 2026-12-30: Q-scale lines, not a
+# free-amplitude Gaussian on a handful of histogram bins) ----
+
+def _dd(x):
+    from halo_serdes.analysis.jitter import _dual_dirac
+    return _dual_dirac(np.asarray(x, dtype=float))
+
+
+def test_dual_dirac_on_a_plain_gaussian():
+    """Sigma a little under the Gaussian's, the two means a little apart, and
+    the extrapolated width at 1e-12 the Gaussian's own."""
+    rng = np.random.default_rng(3)
+    mu_l, mu_r, sig = _dd(rng.normal(0.0, 1.0, 50_000))
+    assert 0.85 < sig < 1.0
+    assert -0.6 < mu_l < -0.2 and 0.2 < mu_r < 0.6
+    tj = (mu_r - mu_l) + 2 * 6.94 * sig          # Qinv(2e-12) = 6.94
+    assert abs(tj / (2 * 7.034) - 1.0) < 0.05    # Qinv(1e-12) = 7.034
+
+
+def test_dual_dirac_recovers_two_diracs_and_their_sigma():
+    rng = np.random.default_rng(4)
+    n, d = 50_000, 6.0
+    mu_l, mu_r, sig = _dd(rng.normal(0.0, 1.0, n) + rng.choice([-d / 2, d / 2], n))
+    assert abs(sig - 1.0) < 0.1
+    assert abs((mu_r - mu_l) / d - 1.0) < 0.1
+
+
+def test_dual_dirac_sigma_under_a_sinusoid():
+    """Random jitter under a sinusoid of 1.5 sigma amplitude: the sigma is the
+    random one (the old fit read 0.7x on example 22's transmitter stage)."""
+    rng = np.random.default_rng(5)
+    n = 50_000
+    x = rng.normal(0.0, 1.0, n) + 1.5 * np.sin(rng.uniform(0, 2 * np.pi, n))
+    mu_l, mu_r, sig = _dd(x)
+    assert abs(sig - 1.0) < 0.15
+    assert mu_l < 0 < mu_r
+
+
+def test_dual_dirac_is_quiet_where_there_is_no_random_jitter():
+    """A stage with no random jitter (every edge on its mean, a few strays):
+    zero sigma and no solver warning -- the old fit sent scipy's "overflow
+    encountered in matmul" and "Covariance of the parameters could not be
+    estimated" to the user on every run of the PAM4 224G preset."""
+    import warnings
+
+    x = np.zeros(50_000)
+    x[:7], x[7:12] = 3e-12, -2e-12
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = _dd(x)
+        assert out == (0.0, 0.0, 0.0)
+        assert _dd(np.zeros(5000)) == (0.0, 0.0, 0.0)
+
+
+def test_dual_dirac_with_too_few_edges_returns_the_spread():
+    rng = np.random.default_rng(6)
+    x = rng.normal(0.0, 2e-12, 120)
+    s = float(np.std(x))
+    assert _dd(x) == (-s, s, s)
+    assert _dd([]) == (0.0, 0.0, 0.0)
+
+
+def test_bathtub_closes_with_deterministic_jitter():
+    """More distance between the two Diracs narrows the eye (until
+    2026-12-30 the means were swapped and it widened)."""
+    from halo_serdes.analysis import JitterResult
+    from halo_serdes.analysis.jitter import make_bathtub
+
+    ui = 1e-10
+    def tub(dj):
+        jr = JitterResult(tie=np.zeros(4), isi=0.0, dcd=0.0, pj=0.0, rj=1e-12,
+                          mu_l=-dj / 2, mu_r=dj / 2, rj_dd=1e-12)
+        return make_bathtub(jr, ui, n_pts=201)
+    t, narrow = tub(20e-12)
+    _, wide = tub(0.0)
+    assert np.all(narrow >= wide)
+    k = 30                                        # 15 ps from the left edge
+    # 5 ps past the right Dirac at +10 ps: 0.5 Q(5); with no Dj, 0.5 Q(15)
+    assert narrow[k] / (0.5 * 2.87e-7) == pytest.approx(1.0, rel=0.02)
+    assert wide[k] < 1e-29                        # the floor of the clip
+    # symmetric about the centre of the eye
+    assert np.allclose(narrow[::-1], narrow, rtol=1e-9, atol=0.0)

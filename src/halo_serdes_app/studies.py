@@ -90,6 +90,44 @@ def _reach(sweep: dict, measure, tol: float):
 
 # --- reach vs channel loss -------------------------------------------------
 
+#: Why a study cannot run on a configuration, where the configuration alone
+#: says so. One wording for the study's own refusal, the desktop's study tab
+#: and the phone's note.
+_NEEDS_ANALYTIC = ("{what} varies the analytic channel's length, and a Touchstone "
+                   "file has no length to vary; set channel.kind = analytic and "
+                   "run again.")
+_NEEDS_ADC = ("fixed-point replay needs an ADC run (rx.arch = adc_dsp) — load "
+              "the PAM4 224G ADC preset and Run.")
+_NEEDS_OPTICS = ("{what} needs topology.optical.kind = vcsel_mmf or eml_smf; "
+                 "this link is electrical.")
+
+
+def unsupported(name: str, cfg: LinkConfig) -> str | None:
+    """Why study ``name`` cannot run on ``cfg``, or ``None`` when it can.
+
+    Known from the configuration, so a client can say it *before* anything
+    runs: until 2026-12-30 the desktop's Reach tab on a Touchstone run offered
+    its Run button, took seven seconds as a background job and then said
+    "set channel.kind = analytic"; the phone's ``study`` call ran the
+    statistical engine first to be told the same.
+    """
+    if name == "reach" and cfg.channel.kind != "analytic":
+        return _NEEDS_ANALYTIC.format(what="The reach sweep")
+    if name == "com" and cfg.channel.kind != "analytic":
+        return _NEEDS_ANALYTIC.format(what="The COM sweep")
+    if name == "fixedpoint" and cfg.rx.arch != "adc_dsp":
+        return _NEEDS_ADC
+    if name == "optical" and cfg.topology is None:
+        return _NEEDS_OPTICS.format(what="The optical sweep")
+    if name == "tdecq":
+        if cfg.topology is None:
+            return _NEEDS_OPTICS.format(what="TDECQ")
+        if cfg.n_levels < 4:
+            return ("TDECQ is defined for PAM transmitters (PAM4 per 802.3; "
+                    "PAM6 / PAM8 by this project's convention), not NRZ.")
+    return None
+
+
 def reach_study(rec) -> dict:
     """Reach ladder: pre/post-FEC BER vs channel loss, and the KP4 1e-15 crossing.
 
@@ -99,9 +137,9 @@ def reach_study(rec) -> dict:
 
     def compute():
         cfg = rec.cfg
-        if cfg.channel.kind != "analytic":
-            return {"error": "reach sweep varies analytic channel length; "
-                    "set channel.kind = analytic."}
+        why = unsupported("reach", cfg)
+        if why:
+            return {"error": why}
         base = cfg.channel.length_m or 0.2
         lengths = np.linspace(0.6 * base, 1.9 * base, 8)
         from halo_serdes.fec import pre_to_post_fec_ber
@@ -192,9 +230,9 @@ def com_study(rec) -> dict:
     def compute():
         from halo_serdes.io import Com93a, NativeCom
         cfg = rec.cfg
-        if cfg.channel.kind != "analytic":
-            return {"error": "COM sweep varies analytic channel length; "
-                    "set channel.kind = analytic."}
+        why = unsupported("com", cfg)
+        if why:
+            return {"error": why}
         rss = NativeCom(n_dfe=max(cfg.rx.dfe.n_taps, 1),
                         rx_ffe_taps=cfg.rx.ffe.n_pre + 1 + cfg.rx.ffe.n_post,
                         rx_ffe_pre=cfg.rx.ffe.n_pre)
@@ -248,8 +286,7 @@ def fixedpoint_study(rec) -> dict:
         adc = e.get("adc")
         q = e.get("q_hist_head")
         if adc is None or q is None or rec.sim.ffe_taps is None:
-            return {"error": "fixed-point replay needs an ADC run (rx.arch = "
-                    "adc_dsp) — load the PAM4 224G ADC preset and Run."}
+            return {"error": _NEEDS_ADC}
         from halo_serdes.config.schema import NumericConfig, QFormat
         from halo_serdes.dsp.fixed_datapath import run_fixed_datapath
 
@@ -392,9 +429,9 @@ def optical_study(rec) -> dict:
         from halo_serdes.fec import pre_to_post_fec_ber
 
         cfg = rec.cfg
-        if cfg.topology is None:
-            return {"error": "optical sweep needs topology.optical.kind = "
-                    "vcsel_mmf or eml_smf; this link is electrical."}
+        why = unsupported("optical", cfg)
+        if why:
+            return {"error": why}
         base = cfg.topology.optical.length_m or 100.0
         lengths = np.linspace(0.3 * base, 3.0 * base, 8)
 
@@ -463,11 +500,9 @@ def tdecq_study(rec) -> dict:
         from halo_serdes.optical import optical_rlm
 
         cfg = rec.cfg
-        if cfg.topology is None:
-            return {"error": "TDECQ needs topology.optical.kind = vcsel_mmf or eml_smf."}
-        if cfg.n_levels < 4:
-            return {"error": "TDECQ is defined for PAM transmitters (PAM4 per 802.3; "
-                             "PAM6 / PAM8 by this project's convention), not NRZ."}
+        why = unsupported("tdecq", cfg)
+        if why:
+            return {"error": why}
         opt = cfg.topology.optical
 
         def at(**kw):

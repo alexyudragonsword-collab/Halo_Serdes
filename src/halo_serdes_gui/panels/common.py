@@ -82,6 +82,13 @@ def _engine_call(ber: float, n: int, errors: int, thr: float) -> tuple[str, str]
     return call, f"{sci(ber)}" + (f" ({errors:,} errors)" if n else "")
 
 
+def eye_closed(jr, ui: float) -> bool:
+    """Whether a jitter stage's threshold crossings cover the whole UI (ISI of
+    90 %UI or more): the eye is closed at that node -- a PAM4 waveform, or a
+    long channel before the equaliser -- and its budget is not a timing margin."""
+    return bool(jr.isi >= 0.9 * ui)
+
+
 def verdict(rec: RunRecord) -> dict:
     """Pass / fail against the FEC threshold, from whichever engines ran.
 

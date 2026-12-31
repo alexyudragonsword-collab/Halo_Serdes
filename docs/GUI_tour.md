@@ -13,6 +13,11 @@ pip install -e ".[gui,jit,fec]"
 halo-serdes-gui        # → http://127.0.0.1:8050/
 ```
 
+> 2026-12-30:图 1 / 6 / 12 重拍。此前图 1 在一条裕量 3.3 个量级的链路上写着 "TJ@1e-12 155.7 %UI"
+> (CTLE 输出在 DFE 之前是闭眼,现在卡片写明);图 6 的抖动预算换了尾部拟合(见该节);图 12 的
+> "1e-15 target" 标注此前不在它的线上。左侧 Touchstone 字段下多了一行文件频带与 Nyquist 插损。
+> 第一次用建议先走 [`TUTORIAL.md`](TUTORIAL.md)。
+>
 > 2026-10-29 更正:此前的截图是 17 个平铺标签页的旧界面(其中原图 4 实际截的是 CDR 页)。
 > 改版后页面按链路组织:顶栏、左侧链路分段、右侧四个工作区,标签页对应关系见各节标题。
 
@@ -68,11 +73,14 @@ CTLE 传函 |H(f)| 与实现峰化;零点/极点默认由峰化目标与 Nyquist
 ### 6. Jitter — 逐级抖动预算
 PyBERT 式三层分解在 Tx / 信道 / CTLE 后三个观测点:预算表 + 堆叠条(ISI/DCD/Pj/Rj 尾 + TJ 标记)
 + 定时浴盆。需要重复码型(≥4 周期,如 prbs7)。
+场景 A 的信道 / CTLE 两级在 DFE 之前是闭眼(ISI ≈ 99 %UI),表上方的说明写明这两级的预算不是接收机的定时裕量
+(2026-12-30 加;TJ@1e-12 一列同日改为 Q 标度尾部拟合,数值与旧图不同)。
 
 ![Jitter](figures/gui/06_jitter.png)
 
 ### 7. Equaliser — 自适应收敛
 DFE 抽头轨迹(虚线=收敛值,阴影=CDR-settle / data-aided 训练窗)与抽头矢量收敛学习曲线。
+ADC + DSP 接收机不保留抽头历史,这一页改为显示运行结束时的 FFE / DFE 抽头(2026-12-30;此前是两块空图)。
 
 ![Equaliser](figures/gui/07_adaptation.png)
 
@@ -94,6 +102,8 @@ KR 式符号 LMS 反向通道训练:cursor/main 比与 Tx 抽头随轮次的轨�
 
 ## 研究 (Studies)
 扫描与投影,每个先给说明和 ▶ Run 按钮,点了才算(一秒到约 20 秒),结果按运行保留。
+这次运行的配置做不了的研究(Touchstone 信道上的 reach / COM 损耗扫描、非 ADC 运行上的定点回放、电链路上的 Optical)
+在点之前就写明原因,按钮不可点(2026-12-30;此前是跑完才说)。
 
 ### 11. Sweeps / Reach — reach 扫描(场景 B)
 统计引擎沿信道插损扫描 pre-FEC 与 post-KP4/KR4 BER,插值 1e-15 交点给出 reach。需要解析信道。
@@ -101,7 +111,8 @@ KR 式符号 LMS 反向通道训练:cursor/main 比与 Tx 抽头随轮次的轨�
 ![Sweeps / Reach](figures/gui/11_sweeps_reach.png)
 
 ### 12. FEC — 前向纠错投影
-KP4/KR4 与级联内码的 pre→post-FEC BER 投影,并标注本次运行的 pre-FEC 工作点。
+KP4/KR4 与级联内码的 pre→post-FEC BER 投影,并标注本次运行的 pre-FEC 工作点(时域引擎数到误码时才有;
+图中这次运行 0 误码,所以没有标记 —— 带标记的样子见 [`TUTORIAL.md`](TUTORIAL.md) 第 4 步)。
 
 ![FEC](figures/gui/12_fec.png)
 
